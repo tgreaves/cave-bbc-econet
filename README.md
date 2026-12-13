@@ -12,7 +12,7 @@ I previously made a telnet recreation using the Ranvier MUD engine, and that can
 
 ## Play it RIGHT NOW
 
-http://cave.extricate.org:1985
+https://cave.extricate.org
 
 ## Quick Start
 
