@@ -63,3 +63,16 @@ def _objinit():
 
 
 INITIAL_ACTIVITY, INITIAL_PLACES = _objinit()   # INITIAL_PLACES[t-1] = (room, stamina) for A$(t)
+
+
+ROOM_DIR = DATA_FILE.with_name("R")
+
+
+def room_text(number: int):
+    """A room's description: R.<number> loaded to &7800, the text at &7840 up to its CR"""
+    try:
+        data = (ROOM_DIR / str(number)).read_bytes()
+    except OSError:
+        return None
+    end = data.find(b"\r", 0x40)
+    return data[0x40:end if end >= 0 else len(data)].decode("latin-1")

@@ -127,3 +127,11 @@ async def test_names_from_data(cave):
     assert cave_data.NAMES[11:13] == ["Crystal", "Staff"]
     assert cave_data.DONT_UNDERSTAND == ["I don't understand", "Eh?", "Could you re-phrase that?"]
     assert cave_data.DIRECTIONS == ["North", "South", "West", "East", "Up", "Down"]
+
+
+async def test_rooms_are_cave_s_own_text(cave):
+    """R.<n>'s string, laid out for 40 columns, with its teletext codes"""
+    text = cave.gs.get_room(1)["description"]
+    assert text.startswith("This is the Main Entrance. The cave     extends")
+    assert "\x86MERLIN\x87" in text
+    assert cave.gs.get_room(30)["description"][:40] == "This is the demon's room. The only exits"

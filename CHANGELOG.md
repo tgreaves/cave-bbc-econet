@@ -14,6 +14,7 @@
 * Fixed: The cave starts as CAVE's OBJINIT has it (the Dragon at 784 stamina, the dead Bat in the Armoury), with things scattered over rooms 1-70.
 * Fixed: Logging in lists everyone in CAVE, and your rank, as CAVE did.
 * Fixed: Blows read "You are STABbed by BOB", not "by by"; dead creatures are seen where they lie; VIEW's first line shows.
+* Fixed: The game screen is 40 columns, as MODE 7, with CAVE's own room text and the row of asterisks under the status lines.
 
 # 1.1.0 (2026-01-27)
 

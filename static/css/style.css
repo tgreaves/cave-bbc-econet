@@ -25,6 +25,9 @@
 :root {
     --char-width: 2.2vmin;
     --char-height: 2.7vmin;
+    /* The game screen's text is Bedstead at the row height (0.6 of it wide),
+       stretched to 40 columns: --char-width / (0.6 * --char-height) */
+    --text-scale: 1.358;
     --cols: 40;
     --rows: 25;
 }
@@ -293,7 +296,7 @@ body {
 /* Status area - rows 0-5 (6 rows) */
 .status-area {
     height: calc(var(--char-height) * 6);
-    border-bottom: 1px solid #444;
+    flex: none;
     padding: 0;
     overflow: hidden;
     background: #000;
@@ -328,7 +331,8 @@ body {
 
 /* Main game area - rows 7-23 (17 rows) with inline prompt */
 .main-game-area {
-    flex: 1;
+    flex: none;
+    height: calc(var(--char-height) * 17);   /* rows 7-23 (VDU28,0,23,39,7) */
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -495,6 +499,7 @@ body {
     :root {
         --char-width: 1.5vmin;
         --char-height: 2vmin;
+        --text-scale: 1.25;
     }
     
     .game-container, #message-log, #command-input, #status-messages {
@@ -506,6 +511,7 @@ body {
     :root {
         --char-width: 1.25vmin;
         --char-height: 1.75vmin;
+        --text-scale: 1.190;
     }
     
     .game-container, #message-log, #command-input, #status-messages {
@@ -556,4 +562,36 @@ body {
 
 .teletext-white {
     color: #ffffff;
+}
+
+/* The game screen in 40 columns, as MODE 7: the server's text is wrapped at
+   40 cells by the client (CaveGame.wrap40), and each pre is 40 Bedstead
+   cells wide, stretched to the screen */
+#status-messages, #message-log, .cave-rule {
+    font-family: 'Bedstead', 'Courier New', monospace;
+    font-size: var(--char-height);
+    line-height: var(--char-height);
+    width: calc(var(--char-height) * 0.6 * 40);
+    transform: scaleX(var(--text-scale));
+    transform-origin: left top;
+    white-space: pre;
+    word-wrap: normal;
+    padding: 0;
+    margin: 0;
+}
+
+.cave-rule {
+    flex: none;
+    height: var(--char-height);
+    color: #fff;
+    background: #000;
+    overflow: hidden;
+}
+
+/* Double height: Bedstead Ultra Condensed is half as wide, so at twice the
+   size a character still takes one cell, over two rows */
+#status-messages .double-height, #message-log .double-height {
+    font-family: 'Bedstead Ultra Condensed', 'Bedstead', monospace;
+    font-size: calc(var(--char-height) * 2);
+    line-height: calc(var(--char-height) * 2);
 }

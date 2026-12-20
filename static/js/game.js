@@ -787,8 +787,9 @@ class CaveGame {
             this.statusMessages.shift(); // Remove oldest
         }
         
-        // Display all messages
-        this.statusMessagesElement.innerHTML = this.statusMessages.map((m) => CaveGame.teletextHtml(m)).join('\n');
+        // Display all messages, 40 cells to a row
+        const rows = this.statusMessages.flatMap((m) => m.split('\n')).flatMap((line) => CaveGame.wrap40(line));
+        this.statusMessagesElement.innerHTML = rows.slice(-6).map((row) => CaveGame.teletextHtml(row)).join('\n');
         
         // Auto-scroll to bottom
         this.statusMessagesElement.scrollTop = this.statusMessagesElement.scrollHeight;
@@ -811,8 +812,8 @@ class CaveGame {
         // Check if text contains HTML color markup (from Teletext colors)
         const hasColorMarkup = text.includes('<span class="teletext-');
         
-        // Add text to scrolling message log (before the prompt)
-        const lines = text.split('\n');
+        // Add text to scrolling message log (before the prompt), 40 cells to a row
+        const lines = hasColorMarkup ? text.split('\n') : text.split('\n').flatMap((line) => CaveGame.wrap40(line));
         
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -1359,6 +1360,18 @@ CaveGame.caveCase = function (typed) {
         else out += ch.toUpperCase();
     }
     return out;
+};
+
+// MODE 7's 40 columns: a line is cut into rows of 40 cells (a control code
+// takes one), and one that fills its last row exactly leaves a blank row,
+// as the cursor has already moved down when the newline comes
+CaveGame.wrap40 = function (line) {
+    const cells = Array.from(line);
+    if (cells.length <= 40) return cells.length === 40 ? [line, ''] : [line];
+    const rows = [];
+    for (let i = 0; i < cells.length; i += 40) rows.push(cells.slice(i, i + 40).join(''));
+    if (cells.length % 40 === 0) rows.push('');
+    return rows;
 };
 
 // FNK (line 4280): any printable character, up to the limit

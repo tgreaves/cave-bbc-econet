@@ -71,3 +71,13 @@ test('the loading sequence runs from the banner to CAVE asking for a name', asyn
     assert.strictEqual(await I.stages.caveLogin(beeb, sound, P, session), 'game');
     assert.deepStrictEqual(loggedIn, ['BOB', 'secret']);
 });
+
+test('40 columns: rows of 40 cells, and a full last row leaves a blank one', () => {
+    const wrap40 = (line) => Array.from(loadGame().wrap40(line));   // out of the sandbox's realm
+    assert.deepStrictEqual(wrap40('short'), ['short']);
+    assert.deepStrictEqual(wrap40('A'.repeat(40)), ['A'.repeat(40), '']);
+    assert.deepStrictEqual(wrap40('C'.repeat(45)), ['C'.repeat(40), 'CCCCC']);
+    const deposit = 'You deposit the treasure, which vanishesand you get credited with 30 points.';
+    assert.deepStrictEqual(wrap40(deposit), ['You deposit the treasure, which vanishes', 'and you get credited with 30 points.']);
+    assert.strictEqual(wrap40('\x86MERLIN\x87' + 'x'.repeat(32)).length, 2);   // codes take a cell
+});

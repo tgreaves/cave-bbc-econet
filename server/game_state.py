@@ -115,11 +115,13 @@ class GameState:
             rooms_data = data.get("rooms", {})
             
             for room_id, room_info in rooms_data.items():
-                # Get description and convert color markup to HTML if present
-                description = room_info.get("description", "").strip()
-                if room_info.get('has_colors', False):
-                    # Convert color markup to HTML
-                    description = convert_color_markup_to_html(description)
+                # $&7840 of the room's own file, R.<n>: one string laid out for
+                # 40 columns, its teletext codes in it (PROCK prints it as it is)
+                description = cave_data.room_text(room_id)
+                if description is None:
+                    description = room_info.get("description", "").strip()
+                    if room_info.get('has_colors', False):
+                        description = convert_color_markup_to_html(description)
                 
                 self.rooms[room_id] = {
                     "id": room_id,
