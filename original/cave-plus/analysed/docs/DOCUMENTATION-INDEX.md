@@ -26,6 +26,7 @@ Complete documentation for the Cave-Plus multiplayer ECONET adventure game for B
 - **`graphics/`** - PNG renderings of all 25 room graphics (ready for web use)
 
 ### Source Code
+- **`LOADING-SEQUENCE.md`** - BANNER, CHEADER, CaveSt, MC and Check: what the player saw while CAVE loaded, and how the web version recreates it
 - **`Cave-annotated.basic`** - Main game code with full commentary
 - **`CHEADER.basic`** - Title screen and initialization
 - **`MC.basic`** - Machine code for ECONET networking

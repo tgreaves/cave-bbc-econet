@@ -2,6 +2,8 @@ Original game: Copyright (C) 1985 GJL WOTWECP, Copyright (C) 1988 XOB Software L
 
 CUB Monitor surround graphic + floppy disk sounds: JSBeeb - https://github.com/mattgodbolt/jsbeeb (GPL3 License)
 
+BBC Micro character set (static/intro/os-font.bin): from the Acorn MOS 1.20 ROM, Copyright (C) Acorn Computers Ltd.
+
 Modern recreation: Copyright (C) 2026 Tristan Greaves (MIT License)
 
 MIT License

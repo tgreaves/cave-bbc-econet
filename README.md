@@ -54,6 +54,15 @@ Navigate to **http://localhost:8000**
 
 ## Game Features
 
+### The Loading Sequence
+Before the login screen comes everything the original showed while it loaded over the Econet, run from the original programs and files:
+- **BANNER** - the XOB licence screen
+- **CHEADER** - "Have you played CAVE-PLUS before?" (**Y** skips ahead), the aged caver's advice, then the cave entrance in MODE 2: a bat flies in, the Toccata plays, and a caver climbs the steps and goes in (**Q** turns its sound off)
+- **CaveSt** - the title screen, with the credits scrolling until SPACE
+- **MC** and **Check** - the gear check, then CAVE's own "Please wait."
+
+**Escape** skips it all. The programs are translated line by line in `static/js/intro.js`, on a model of the BBC's screen, VDU drivers, sound queue and clock, and were checked against the originals running in the jsbeeb emulator. See [the loading sequence](original/cave-plus/analysed/docs/LOADING-SEQUENCE.md) for what it does, how it was checked, and what happens if you answer **T**.
+
 ### Core Systems
 - **Real-time Multiplayer** - WebSocket-based with instant updates
 - **157 Rooms** - Complete cave system with directional exits
@@ -189,6 +198,7 @@ The server uses a JSON configuration file for administrative settings:
     "PLAYERNAME2"
   ],
   "map_available": true,
+  "intro_licensee": "cave.extricate.org",
   "version": "1.1.0"
 }
 ```
@@ -207,6 +217,8 @@ The server uses a JSON configuration file for administrative settings:
   - `false` - MAP button hidden
   - Changes require server restart
   
+- **`intro_licensee`** (string) - The name on the licence screen at the start of the loading sequence ("... is pleased to be licensed to present CAVE-PLUS"). Defaults to `cave.extricate.org`
+
 - **`version`** (string) - Server version displayed on login screen
 
 ### Admin Dashboard
@@ -324,7 +336,8 @@ cave-plus-web/
 │   ├── admin.html       - Admin dashboard
 │   ├── map.html         - Interactive dungeon map
 │   ├── css/             - BBC Micro MODE 7 styling
-│   ├── js/              - WebSocket clients
+│   ├── js/              - WebSocket clients, and intro.js (the loading sequence)
+│   ├── intro/           - The original files the loading sequence runs from
 │   ├── fonts/           - Bedstead font (BBC Micro)
 │   └── graphics/        - 25 room graphics (PNG)
 ├── player_data/         - Saved player files (JSON)
@@ -336,7 +349,9 @@ cave-plus-web/
 ├── scripts/             - Utility scripts
 │   ├── player_data_tool.py  - Manage player data offline
 │   ├── parse_rooms.py       - Parse room files
-│   └── teletext_to_png.py   - Convert graphics
+│   ├── teletext_to_png.py   - Convert graphics
+│   ├── list_basic.py        - List tokenised BBC BASIC, teletext codes kept
+│   └── intro-reference/     - Check the loading sequence against the original in jsbeeb
 └── original/            - Original BBC Micro files
     ├── cave/            - Original CAVE game
     └── cave-plus/       - Original CAVE-PLUS game

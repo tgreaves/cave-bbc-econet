@@ -1662,7 +1662,8 @@ async def get_config():
     """API endpoint to get client-facing config values"""
     return {
         "map_available": config.get("map_available", True),
-        "version": config.get("version", "1.1.0")
+        "version": config.get("version", "1.1.0"),
+        "intro_licensee": config.get("intro_licensee", "cave.extricate.org")
     }
 
 @app.get("/")

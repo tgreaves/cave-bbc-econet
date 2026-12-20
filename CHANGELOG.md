@@ -1,6 +1,6 @@
 # 1.2.0 (in progress)
 
-* New: The original loading sequence before login: the XOB licence banner, "Have you played CAVE-PLUS before?" with the aged caver's advice, the animated cave entrance with its tune, and the scrolling credits.
+* New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape skips it).
 
 # 1.1.0 (2026-01-27)
 

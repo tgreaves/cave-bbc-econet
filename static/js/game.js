@@ -44,6 +44,52 @@ class CaveGame {
         this.applyCRTFilter();
         this.applySoundState();
         // Note: preloadSounds() is called on first keypress (user interaction required)
+        this.startIntro();
+    }
+
+    // The original loading sequence (static/js/intro.js), then the login screen
+    async startIntro() {
+        if (this.introRunning) return;
+        this.introRunning = true;
+        try {
+            await this.runIntro();
+        } finally {
+            this.introRunning = false;
+        }
+    }
+
+    async runIntro() {
+        const introScreen = document.getElementById('intro-screen');
+        const canvas = document.getElementById('intro-canvas');
+        this.loginInputEnabled = false;
+        let outcome = 'skipped';
+        if (window.CaveIntro && introScreen && canvas) {
+            this.loginScreen.classList.remove('active');
+            this.gameScreen.classList.remove('active');
+            introScreen.classList.add('active');
+            let licensee;
+            try {
+                const config = await (await fetch('/api/config')).json();
+                licensee = config.intro_licensee;
+            } catch (e) {
+                console.error('Failed to fetch config:', e);
+            }
+            try {
+                outcome = await window.CaveIntro.play(canvas, { licensee, soundEnabled: () => this.soundEnabled });
+            } catch (e) {
+                console.error('Loading sequence failed:', e);
+            }
+            introScreen.classList.remove('active');
+        }
+        // Logged off with the entrance blocked: log on again
+        if (outcome === 'bye') return this.runIntro();
+        this.loginState = 'name';
+        this.currentInput = '';
+        this.playerName = '';
+        this.password = '';
+        this.updateLoginDisplay();
+        this.loginInputEnabled = true;
+        this.showLogin();
     }
     
     initElements() {
@@ -308,6 +354,7 @@ class CaveGame {
     connect() {
         // Disable login input during connection
         this.loginInputEnabled = false;
+        this.goingShown = false;
         
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws/${encodeURIComponent(this.playerName)}`;
@@ -848,6 +895,8 @@ class CaveGame {
     
     applyCRTFilter() {
         console.log('Applying CRT filter:', this.crtFilterEnabled);
+        const introScreen = document.getElementById('intro-screen');
+        if (introScreen) introScreen.classList.toggle('crt-filter', this.crtFilterEnabled);
         if (this.crtFilterEnabled) {
             this.loginScreen.classList.add('crt-filter');
             this.gameScreen.classList.add('crt-filter');
@@ -1037,6 +1086,10 @@ class CaveGame {
     }
     
     showGoing() {
+        // QUIT brings both the server's 'disconnect' and, a few seconds later,
+        // the socket closing: show the screen once a session (connect() resets it)
+        if (this.goingShown) return;
+        this.goingShown = true;
         // Display the GOING farewell screen (matching BBC Micro assembly code)
         // CHR$134 = Yellow, CHR$141 = Double height, CHR$129 = Cyan
         this.loginDisplay.innerHTML = `
@@ -1064,17 +1117,8 @@ class CaveGame {
             e.stopPropagation();
             document.removeEventListener('keydown', returnToLogin);
             
-            // Reset login state
-            this.loginState = 'name';
-            this.currentInput = '';
-            this.playerName = '';
-            this.password = '';
-            
-            // Re-enable login input handler
-            this.loginInputEnabled = true;
-            
-            // Update display to show name entry screen
-            this.updateLoginDisplay();
+            // Logging on again starts the loading sequence again
+            this.startIntro();
         };
         document.addEventListener('keydown', returnToLogin);
     }

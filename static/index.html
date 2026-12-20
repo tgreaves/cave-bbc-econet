@@ -28,8 +28,13 @@
             <span class="button-label">GitHub</span>
         </a>
         
+        <!-- Loading sequence: the original BANNER, CHEADER, CaveSt, MC and Check (static/js/intro.js) -->
+        <div id="intro-screen" class="screen active">
+            <canvas id="intro-canvas" width="480" height="500"></canvas>
+        </div>
+
         <!-- Login Screen -->
-        <div id="login-screen" class="screen active">
+        <div id="login-screen" class="screen">
             <div class="terminal-container">
                 <pre id="login-display" class="terminal-text"><span class="double-height" style="color: #ffff00;">CAVE-PLUS</span><span style="color: #ffffff;">(C) XOB 1988 </span><span class="double-height" style="color: #ffffff;">Version 1.00</span>
 
@@ -63,6 +68,7 @@
         </div>
     </div>
 
+    <script src="/static/js/intro.js"></script>
     <script src="/static/js/game.js"></script>
 </body>
 </html>

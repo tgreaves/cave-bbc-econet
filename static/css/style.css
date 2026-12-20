@@ -258,6 +258,15 @@ body {
         inset 0 0 100px rgba(0, 0, 0, 0.3);
 }
 
+/* Loading sequence: the BBC's screen, MODE 2 or MODE 7, stretched to fill it */
+#intro-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
 /* Graphics area - appears in scrolling content, not fixed height */
 /* Graphics overlay - positioned absolutely over scrolled text */
 .graphics-overlay {
