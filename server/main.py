@@ -166,24 +166,8 @@ async def handle_player_death(player: Player, skip_death_message: bool = False):
         
         await procf(player, credit_killer=not skip_death_message)
 
-        # Save player data (PROCF cleanup)
-        save_data = player.to_save_dict()
-        if hasattr(player, 'password_hash'):
-            save_data['password_hash'] = player.password_hash
-        
-        print(f"   Saving player {player.name} data on death")
-        
-        # Send disk activity notification
-        await send_to_player(player, {
-            "type": "disk_activity",
-            "operation": "write"
-        })
-        
-        success, disk_time = save_player(save_data)
-        print(f"📀 Death save completed (disk time: {disk_time:.2f}s)")
-        
-        # Small additional delay for visual effect
-        await asyncio.sleep(0.3)
+        # 1520: no save. *GOING straight away, so you come back as you were
+        # when you last QUIT
         
         if not skip_death_message:
             print(f"   Sending '..' message, waiting 1.5s...")
@@ -233,17 +217,15 @@ async def game_loop():
                 if player.is_timeout_expired():
                     timed_out_players.append(player)
             
-            # Remove timed-out players and save their data
+            # Remove timed-out players: ghosts, not saved
             for player in timed_out_players:
-                print(f"⏱️  {player.name} disconnect timeout expired - saving and removing")
+                print(f"⏱️  {player.name} disconnect timeout expired - removing (not saved)")
                 
                 # Save player data
-                from player_data import save_player
-                save_data = player.to_save_dict()
-                if hasattr(player, 'password_hash'):
-                    save_data['password_hash'] = player.password_hash
-                success, disk_time = save_player(save_data)
-                print(f"📀 Auto-saved {player.name} on timeout (disk time: {disk_time:.2f}s)")
+                # Not saved, as CAVE never saved a ghost; what it carried goes to the Armoury
+                for item in list(player.inventory):
+                    player.remove_item(item)
+                    game_state.add_object_to_room(20, item)
                 
                 # Announce to room
                 await broadcast_to_room(player.room_id, {
@@ -629,8 +611,9 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         game_state.add_player(player)
         active_connections[player_name] = websocket
         
-        # Send welcome message (matching original BBC Micro game)
-        if player.rank == "Wizard":
+        # Send welcome message (matching original BBC Micro game). 630 IFG: the
+        # flag as saved, before this login's promotion (840)
+        if saved_data.get("wizard"):
             welcome_msg = "Welcome Powerful Wizard"
         elif not is_new_player:
             welcome_msg = "Welcome again to CAVE"
@@ -645,10 +628,7 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
             # CAVE's line 700 also reloaded OBJINIT here, starting the cave
             # again; this one keeps its state while no one is in it (agreed)
             lines.append("You are the only caver here.")
-        if player.rank == "Master Caver":
-            lines.append("Master Caver")
-        elif player.rank == "Warrior":
-            lines.append("Warrior")
+        lines += player.entry_messages                                  # 840-880: "...rank of WIZARD", "Master Caver", "Warrior"
         welcome_msg = "\n".join(lines)
         player_list_msg = (await command_parser.who(player))["message"].rstrip("\n")
         

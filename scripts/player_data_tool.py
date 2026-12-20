@@ -10,22 +10,21 @@ import json
 import hashlib
 import argparse
 
-def calculate_rank(score: int) -> str:
-    """Calculate rank based on score (matching server logic)"""
-    if score >= 1000:
+def calculate_rank(score: int, wizard: bool = False) -> str:
+    """The rank CAVE gives at login (lines 840-880): the Wizard flag, else by score"""
+    if wizard or 50 + score / 5 >= 250:
         return "Wizard"
-    elif score >= 500:
+    if score >= 500:
         return "Master Caver"
-    elif score >= 200:
+    if score > 150:
         return "Warrior"
-    elif score >= 50:
-        return "Adventurer"
-    else:
-        return "Novice"
+    return "(none)"
 
 def calculate_checksum(data: dict) -> str:
-    """Calculate checksum for data validation (matching server logic)"""
+    """Calculate checksum for data validation (matching server/player_data.py)"""
     check_string = f"{data['name']}{data['score']}{data['room_id']}{data['password_hash']}"
+    if data.get('wizard'):
+        check_string += "G"
     return hashlib.md5(check_string.encode()).hexdigest()
 
 def load_player(filepath: str) -> dict:
@@ -44,6 +43,7 @@ def save_player(filepath: str, data: dict):
         'name': data['name'],
         'score': data['score'],
         'room_id': data['room_id'],
+        'wizard': bool(data.get('wizard', False)),
         'password_hash': data['password_hash']
     }
     
@@ -54,20 +54,21 @@ def save_player(filepath: str, data: dict):
     with open(filepath, 'w') as f:
         json.dump(saved_fields, f, indent=2)
     
-    calculated_rank = calculate_rank(saved_fields['score'])
+    calculated_rank = calculate_rank(saved_fields['score'], saved_fields['wizard'])
     print(f"✅ Saved {filepath}")
     print(f"   Rank (calculated): {calculated_rank}")
     print(f"   Checksum: {saved_fields['checksum']}")
 
 def display_player(data: dict):
     """Display player information"""
-    calculated_rank = calculate_rank(data['score'])
+    calculated_rank = calculate_rank(data['score'], data.get('wizard', False))
     print("\n" + "="*50)
     print(f"Player: {data['name']}")
     print("="*50)
     print(f"Score:       {data['score']}")
     print(f"Room:        {data['room_id']}")
-    print(f"Rank:        {calculated_rank} (calculated from score)")
+    print(f"Wizard flag: {bool(data.get('wizard', False))}")
+    print(f"Rank:        {calculated_rank} (at the next login)")
     print(f"Checksum:    {data.get('checksum', 'MISSING')}")
     print("="*50)
     print("Note: Only name, score, room_id, password_hash are saved")

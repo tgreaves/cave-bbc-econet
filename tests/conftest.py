@@ -89,9 +89,10 @@ class Cave:
 
     def join(self, name, room=1, rank=None, score=0, items=()):
         player = Player(name, FakeSocket(), {"room_id": room, "score": score})
-        if hasattr(player, "update_rank"):
-            player.update_rank()
-        if rank:
+        if rank == "Wizard":
+            player.wizard = True
+            player.enter_cave()
+        elif rank:
             player.rank = rank
         player.password_hash = player_data.hash_password("secret")
         used = {getattr(p, "station", 0) for p in self.gs.players.values()}

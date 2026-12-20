@@ -34,6 +34,8 @@ def calculate_checksum(data: Dict) -> str:
     """Calculate checksum for data validation (like original game)"""
     # Concatenate key fields like original: name+score+room+password
     check_string = f"{data['name']}{data['score']}{data['room_id']}{data['password_hash']}"
+    if data.get('wizard'):
+        check_string += "G"        # the Wizard flag, guarded too (files without it still check)
     return hashlib.md5(check_string.encode()).hexdigest()
 
 def save_player(player_data: Dict) -> Tuple[bool, float]:
@@ -138,7 +140,7 @@ def create_player(name: str, password: str) -> Dict:
         'password_hash': hash_password(password),
         'score': 0,
         'room_id': 1,  # Start at entrance
-        'rank': 'Novice',
+        'wizard': False,
         'kills': 0,
         'deaths': 0,
         'inventory': [],

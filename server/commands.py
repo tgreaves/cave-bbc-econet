@@ -927,11 +927,8 @@ class CommandParser:
         # Set new score
         target_player.score = new_score
         
-        # Update rank based on new score
+        # Rank, limit and carrying again at once (lines 840-880)
         target_player.update_rank()
-        
-        # Recalculate max stamina based on new rank
-        target_player.calculate_stamina()
         
         # Set current stamina to max
         target_player.stamina = target_player.max_stamina
@@ -1123,12 +1120,7 @@ class CommandParser:
                     self.game_state.objects[20] = []
                 self.game_state.objects[20].append(item)
             
-            # Save their data before removing
-            from player_data import save_player
-            save_data = ghost.to_save_dict()
-            if hasattr(ghost, 'password_hash'):
-                save_data['password_hash'] = ghost.password_hash
-            save_player(save_data)
+            # Not saved: CAVE just cleared the ghost's slot
             
             # Remove from game
             self.game_state.remove_player(ghost)

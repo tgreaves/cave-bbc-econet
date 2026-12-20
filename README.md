@@ -253,12 +253,13 @@ SETSCORE FOOBAR 1500
 - Sends real-time update to connected players
 - Works on any player in the game (including the admin themselves)
 
-**Rank Thresholds:**
-- Novice: 0-49 points
-- Adventurer: 50-199 points
-- Warrior: 200-499 points
-- Master Caver: 500-999 points
-- Wizard: 1000+ points
+**Ranks** (as CAVE works them out at login, lines 840-880; points earned in play count from the next login):
+- Under 151 points: no rank; carry 2
+- Warrior: 151-499 points; carry 3
+- Master Caver: 500 or more; carry 4
+- Wizard: the first login with 1000 or more ("You have been given the rank of WIZARD"), and for good after that; carry 5
+
+The stamina limit is 50 + score/5, plus 250 for a Wizard, 50 for a Master Caver and 25 for a Warrior.
 
 ### Player Data Tool
 
@@ -286,12 +287,13 @@ Player files are stored in `player_data/` as JSON with only essential fields:
   "name": "PLAYERNAME",
   "score": 1000,
   "room_id": 1,
+  "wizard": true,
   "password_hash": "...",
   "checksum": "..."
 }
 ```
 
-**Note**: Rank, stamina, inventory, kills, and deaths are calculated/reset on login.
+`wizard` is CAVE's G, saved with the caver: once a Wizard, always one. Rank, stamina, inventory, kills and deaths are worked out or reset at login. Dying doesn't save (CAVE went straight to GOING), so a caver who dies comes back as they were at their last QUIT.
 
 ---
 

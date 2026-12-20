@@ -19,9 +19,7 @@ class Player:
             # Load from saved data (BBC Micro format: name, score, room)
             self.room_id = saved_data.get('room_id', 1)
             self.score = saved_data.get('score', 0)
-            
-            # Calculate rank from score
-            self.update_rank()
+            self.wizard = bool(saved_data.get('wizard', False))   # G, saved with the caver
             
             # Everything else starts fresh on login
             self.kills = 0
@@ -32,12 +30,11 @@ class Player:
             self.poisoned = False
             self.fast_mode = False  # BBC Micro: j=FALSE (line 200)
             self.has_magic_item = False  # BBC Micro: h=FALSE (line 200)
-            self.max_inventory = self._calculate_max_inventory()
         else:
             # New player
             self.room_id = 1  # Start at main entrance
             self.score = 0
-            self.rank = "Novice"
+            self.wizard = False
             self.kills = 0
             self.deaths = 0
             self.inventory = []
@@ -46,12 +43,10 @@ class Player:
             self.poisoned = False
             self.fast_mode = False  # BBC Micro: j=FALSE (line 200)
             self.has_magic_item = False  # BBC Micro: h=FALSE (line 200)
-            self.max_inventory = 3
         
-        # Calculate stamina based on score (always fresh on login)
-        self.calculate_stamina()
-        # Respawn with random stamina (50-100% of max)
-        self.respawn()
+        # Lines 840-890: rank, stamina limit, what you can carry and your
+        # stamina, worked out once, as you come in
+        self.entry_messages = self.enter_cave()
         
         # Stamina regeneration tracking (BBC Micro line 2050: i=TIME)
         import time
@@ -71,52 +66,47 @@ class Player:
         return {
             'name': self.name,
             'room_id': self.room_id,
-            'score': self.score
+            'score': self.score,
+            'wizard': self.wizard        # PRINT#X,E$,H,B,G,G$: G goes in the file
         }
         
-    def _calculate_max_inventory(self):
-        """Calculate max inventory based on rank"""
-        if self.rank == "Wizard":
-            return 7
-        elif self.rank == "Master Caver":
-            return 6
-        elif self.rank == "Warrior":
-            return 5
-        elif self.rank == "Adventurer":
-            return 4
-        else:
-            return 3
-    
-    def calculate_stamina(self):
+    def enter_cave(self) -> list:
         """
-        Calculate max stamina based on score and rank (from original game logic)
-        Base: 50 + score/5
-        Wizard bonus: +250
-        Master Caver bonus: +50
-        Warrior bonus: +25
+        Lines 840-890, at login: J (the stamina limit) is 50+H/5, and reaching
+        250 makes you a Wizard for good ("You have been given the rank of
+        WIZARD"). Then what you can carry (_), the rank lines CAVE prints, and
+        your stamina, D=J/2+RND(J/2). None of it changes until you come back
         """
-        # Base stamina calculation
-        max_stam = 50 + (self.score // 5)
-        
-        # Rank bonuses
-        if self.rank == "Wizard":
-            max_stam += 250
-        elif self.rank == "Master Caver":
-            max_stam += 50
-        elif self.rank == "Warrior":
-            max_stam += 25
-        
-        self.max_stamina = max_stam
-        
-    def respawn(self):
-        """
-        Respawn player with randomized stamina (50-100% of max)
-        Matches original: D=J/2+RND(J/2)
-        """
-        self.calculate_stamina()
-        # Random stamina between 50% and 100% of max
-        self.stamina = self.max_stamina // 2 + random.randint(0, self.max_stamina // 2)
-        
+        lines = []
+        H = self.score
+        J = 50 + H / 5
+        if J >= 250 and not self.wizard:                                 # 840
+            lines.append("You have been given the rank of WIZARD")
+            self.wizard = True
+        capacity = 2                                                     # 860 _=2
+        rank = "Novice"
+        if self.wizard:
+            J += 250
+            capacity = 5
+            rank = "Wizard"
+        if H >= 500 and not self.wizard:                                 # 870
+            capacity = 4
+            J += 50
+            rank = "Master Caver"
+            lines.append("Master Caver")
+        if 150 < H < 500:                                                # 880, Wizard or not
+            lines.append("Warrior")
+            J += 25
+            capacity = 3
+            if not self.wizard:
+                rank = "Warrior"
+        self.rank = rank
+        self.max_inventory = capacity
+        self.max_stamina = J
+        half = J / 2
+        self.stamina = half + (random.randint(1, int(half)) if half >= 1 else random.random())   # 890
+        return lines
+
     def to_dict(self):
         """Convert player to dictionary for JSON serialization"""
         return {
@@ -211,30 +201,12 @@ class Player:
         self.stamina = min(self.max_stamina, self.stamina + amount)
     
     def add_score(self, points: int):
-        """Add to score and update rank"""
+        """Points count now; the rank they earn waits for the next login (840)"""
         self.score += points
-        self.update_rank()
-        # Recalculate stamina when score changes
-        self.calculate_stamina()
     
     def update_rank(self):
-        """Update player rank based on score"""
-        if self.score >= 1000:
-            self.rank = "Wizard"
-            self.max_inventory = 7
-        elif self.score >= 500:
-            self.rank = "Master Caver"
-            self.max_inventory = 6
-        elif self.score >= 200:
-            self.rank = "Warrior"
-            self.max_inventory = 5
-        elif self.score >= 50:
-            self.rank = "Adventurer"
-            self.max_inventory = 4
-        else:
-            self.rank = "Novice"
-            self.max_inventory = 3
-
+        """Rank, limit and carrying worked out again at once (SETSCORE, not in CAVE)"""
+        self.enter_cave()
 
     def charge_staff(self):
         """Charge the Staff of Merlin when picked up (gets 7 charges)"""
@@ -356,8 +328,8 @@ class Player:
         
         TIME is in centiseconds (1/100 second)
         G is wizard flag: 0 for non-wizards, -1 for wizards
-        So: (2000+G*1000) = 2000 for non-wizards, 1000 for wizards
-        Wizards regenerate slower!
+        So: (2000+G*1000) = 2000 for non-wizards, 1000 for wizards:
+        a Wizard gets stamina back twice as fast
         """
         import time
         
@@ -372,9 +344,8 @@ class Player:
         self.stamina -= 0.2
         
         # Calculate regeneration
-        # Wizards: divisor = 1000 (slower regen)
-        # Non-wizards: divisor = 2000 (faster regen)
-        wizard_penalty = -1 if self.rank == "Wizard" else 0
+        # Wizards: divisor = 1000, non-wizards 2000
+        wizard_penalty = -1 if self.wizard else 0
         divisor = 2000 + wizard_penalty * 1000
         
         regeneration = centiseconds_elapsed / divisor

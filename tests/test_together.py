@@ -1,5 +1,7 @@
 """Several cavers at once: what each one's station sees of the others"""
 
+import cave_data
+
 from conftest import rigged
 
 
@@ -137,7 +139,8 @@ async def test_summon_a_creature(cave):
     merlin, ann = cave.join("MERLIN", room=2, rank="Wizard"), cave.join("ANN", room=2)
     await merlin.do("summon troll")
     assert cave.creature("Troll").room_id == 2
-    assert "The Troll is here." in merlin.status() and "The Troll appears!" in ann.status()
+    assert "The Troll is here." in merlin.status()
+    assert ann.status()[-1] in [f"The Troll {f}s!" for f in cave_data.APPEARS]
 
 
 async def test_force_by_magic(cave):

@@ -137,3 +137,18 @@ def test_rank_at_login(client):
     vet = Station(client, "VET")
     assert "Master Caver" in vet.answer["message"].split("\n")
     vet.close()
+
+
+def test_made_a_wizard_then_welcomed_as_one(client):
+    data = player_data.create_player("MERLIN", "secret")
+    data["score"] = 1000
+    player_data.save_player(data)
+    first = Station(client, "MERLIN")
+    assert first.answer["message"].split("\n") == ["Welcome again to CAVE", "You are the only caver here.",
+                                                   "You have been given the rank of WIZARD"]
+    first.do("quit", "Saved.")                                          # G goes into the file at QUIT
+    first.close()
+    again = Station(client, "MERLIN")
+    assert again.answer["message"].split("\n")[0] == "Welcome Powerful Wizard"
+    assert "rank of WIZARD" not in again.answer["message"]
+    again.close()
