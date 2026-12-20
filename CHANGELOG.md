@@ -1,4 +1,4 @@
-# 1.2.0 (in progress)
+# 1.2.0 (2026-12-20)
 
 * New: The original loading sequence before login (Escape skips it).
 * New: Prompts under the screen to skip the loading sequence and to restart after GOING.
