@@ -43,6 +43,17 @@ def _read():
  ) = _read()
 
 
+def rnd(n):
+    """
+    BBC BASIC's RND(n): n is truncated; 2 or more gives a whole number 1..n,
+    1 (or 0) a fraction between 0 and 1. Checked in jsbeeb: RND(1.5) is a
+    fraction, RND(2.9) is 1 or 2
+    """
+    import random
+    k = int(n)
+    return random.randint(1, k) if k >= 2 else random.random()
+
+
 def fnb(text: str) -> str:
     """FNB (line 6110): the letters only, in capitals"""
     return ''.join(c for c in text.upper() if 'A' <= c <= 'Z')

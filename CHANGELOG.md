@@ -17,6 +17,15 @@
 * Fixed: The game screen is 40 columns, as MODE 7, with CAVE's own room text and the row of asterisks under the status lines.
 * Fixed: Ranks as CAVE gives them at login: "You have been given the rank of WIZARD" at 1000 points and a Wizard for good, Warrior from 151, what each can carry, and no Adventurer.
 * Fixed: Dying doesn't save, as in CAVE: you come back as you were at your last QUIT.
+* Fixed: Creatures act at CAVE's pace (about 11 times a second), may follow you out of a room, and attack, wander and teleport as CAVE's PROCEA has it.
+* Fixed: Poison, drunkenness, "You are almost dead" and dying happen between keypresses, as in CAVE; drunk typing adds and swallows letters.
+* Fixed: Rooms take CAVE's time to appear; a dark room says so after every command, and nobody sees you come or go in the dark.
+* Fixed: FORCE as in CAVE: RETURN means Strength, a Wizard can force anything, and the forced command does everything it would have.
+* Fixed: Already in CAVE, or CAVE full: the original's messages, after the password.
+* Fixed: New cavers start in one of the first three rooms; a Wizard's ALIAS is saved.
+* Fixed: DEPOSIT, BITE, SHOOT, CHARGE, INVENT, DRINK and fighting someone not there give CAVE's results.
+* Fixed: Holding the rope, only RETURN does anything; an empty RETURN gives a new prompt; the side arrows ring the bell.
+* Fixed: USERS and a Wizard's LOOK show the stamina a caver last published, as CAVE did.
 
 # 1.1.0 (2026-01-27)
 

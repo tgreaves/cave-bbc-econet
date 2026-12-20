@@ -1,6 +1,7 @@
 """Logging in through the real WebSocket endpoint, several cavers at once"""
 
 import asyncio
+import random
 
 import pytest
 from starlette.testclient import TestClient
@@ -69,14 +70,21 @@ def test_a_new_caver(client):
     bob = Station(client, "Bob")
     assert bob.answer["type"] == "welcome" and bob.answer["new_player"]
     assert bob.answer["message"] == "Welcome new caver\nYou are the only caver here."
-    assert bob.answer["player_list"] == "These people are in CAVE\nBOB"
+    assert bob.answer["player_list"] == "These people are in CAVE\nBOB\n"      # 5670 PRINT: a blank line
     bob.close()
 
 
-def test_the_second_caver_is_seen_arriving(client):
+def test_new_cavers_start_in_the_first_three_rooms(client):
+    for name in ("BOB", "ANN", "CY", "DI", "ED"):
+        Station(client, name).close()
+    assert {p.room_id for p in main.game_state.players.values()} <= {1, 2, 3}   # 270 B=RND(3)
+
+
+def test_the_second_caver_is_seen_arriving(client, monkeypatch):
+    monkeypatch.setattr(random, "randint", lambda a, b: a)             # both start in room 1
     bob = Station(client, "BOB")
     ann = Station(client, "ANN")
-    assert ann.answer["player_list"] == "These people are in CAVE\nBOB\nANN"
+    assert ann.answer["player_list"] == "These people are in CAVE\nBOB\nANN\n"
     bob.do("score", "Score is")
     assert "ANN has arrived." in bob.texts()
     ann.do("say", "Enter Message")
@@ -152,3 +160,21 @@ def test_made_a_wizard_then_welcomed_as_one(client):
     assert again.answer["message"].split("\n")[0] == "Welcome Powerful Wizard"
     assert "rank of WIZARD" not in again.answer["message"]
     again.close()
+
+
+def test_already_in_after_the_password(client):
+    bob = Station(client, "BOB")
+    wrong = Station(client, "BOB", password="guessed")
+    assert wrong.answer["code"] == "wrong_password"           # 600 comes first
+    twin = Station(client, "BOB")
+    assert twin.answer["code"] == "already_in" and twin.answer["welcome"] == "again"
+    bob.close()
+
+
+def test_cave_full(client, monkeypatch):
+    monkeypatch.setattr(main, "MAX_CAVERS", 2)
+    a, b = Station(client, "ANN"), Station(client, "BOB")
+    full = Station(client, "CY")
+    assert full.answer == {"type": "error", "code": "cave_full", "message": "CAVE FULL", "welcome": "new"}
+    assert not player_data.player_exists("CY")
+    a.close(); b.close()

@@ -72,6 +72,10 @@ class Caver:
     def rooms(self):
         return [m["room"] for m in self.sent if m.get("type") == "room"]
 
+    def room_lines(self):
+        """The last room PROCK showed, line by line"""
+        return self.rooms()[-1]["text"].split("\n")
+
     def got(self, kind):
         return [m for m in self.sent if m.get("type") == kind]
 
@@ -99,6 +103,7 @@ class Cave:
         player.station = next(n for n in range(1, 255) if n not in used)
         for item in items:
             player.inventory.append(item)
+        player.f = player.loaded_room = room             # already looked round (PROCK)
         self.gs.add_player(player)
         main.active_connections[name] = player.websocket
         return Caver(self, player)

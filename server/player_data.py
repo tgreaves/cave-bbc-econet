@@ -36,6 +36,8 @@ def calculate_checksum(data: Dict) -> str:
     check_string = f"{data['name']}{data['score']}{data['room_id']}{data['password_hash']}"
     if data.get('wizard'):
         check_string += "G"        # the Wizard flag, guarded too (files without it still check)
+    if data.get('alias'):
+        check_string += "E" + data['alias']   # E$, when a Wizard's ALIAS differs from the login name
     return hashlib.md5(check_string.encode()).hexdigest()
 
 def save_player(player_data: Dict) -> Tuple[bool, float]:
@@ -139,7 +141,7 @@ def create_player(name: str, password: str) -> Dict:
         'name': name,
         'password_hash': hash_password(password),
         'score': 0,
-        'room_id': 1,  # Start at entrance
+        'room_id': random.randint(1, 3),  # 270 B=RND(3)
         'wizard': False,
         'kills': 0,
         'deaths': 0,

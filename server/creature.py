@@ -149,15 +149,6 @@ class Creature:
         roll = random.randint(1, 10 * self.teleport_chance)
         return roll <= activity_level and roll >= 1
     
-    def should_follow(self, target_player) -> bool:
-        """Determine if creature should follow a player"""
-        if self.is_dead:
-            return False
-        if not target_player:
-            return False
-        roll = random.randint(0, 999)
-        return roll < self.follow_chance
-    
     def calculate_damage(self) -> int:
         """Calculate damage for an attack (base + random(base/2))"""
         return self.base_damage + random.randint(0, self.base_damage // 2)

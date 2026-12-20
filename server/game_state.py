@@ -212,48 +212,38 @@ class GameState:
             self.creatures_by_room.setdefault(room, []).append(creature.obj_id)
         self.activity_level = cave_data.INITIAL_ACTIVITY
 
+    @staticmethod
+    def roll(n: int, activity: int) -> bool:
+        """Q=RND(n):IFQ<=?&A00 AND Q>=1 (RND(0) is a fraction, so never)"""
+        return n >= 1 and random.randint(1, n) <= activity
+
     async def update(self):
-        """Update game state (called every tick)"""
+        """
+        One pass of PROCEA (2860-2940) for every live creature: an attack
+        roll for each caver in its room (each station rolled for its own),
+        a second if it's aggressive, then teleporting (2920) and walking (2930)
+        """
         self.tick_count += 1
-        
-        # Store attack events and movement events to broadcast
         attack_events = []
         movement_events = []
-        
-        # Update all creatures
-        for creature_id, creature in list(self.creatures.items()):
-            if creature.is_dead:
+        activity = self.activity_level
+        for creature in list(self.creatures.values()):
+            if creature.is_dead:                                        # 2880 !T<256
                 continue
-            
-            # Check if creature should walk (10x more likely than teleport)
-            # Pass activity_level to respect BBC Micro behavior
-            if creature.should_walk(self.activity_level):
-                movement_info = await self.walk_creature(creature)
-                if movement_info:
-                    movement_events.append(movement_info)
-            # Check if creature should teleport (rare)
-            elif creature.should_teleport(self.activity_level):
-                movement_info = await self.teleport_creature(creature)
-                if movement_info:
-                    movement_events.append(movement_info)
-            
-            # Check if creature should follow a player
-            players_in_room = self.get_players_in_room(creature.room_id)
-            if players_in_room:
-                target = random.choice(players_in_room)
-                if creature.should_follow(target):
-                    creature.target_player = target.name
-            
-            # Check if creature should attack
-            # Pass activity_level to respect BBC Micro behavior
-            if creature.should_attack(self.activity_level):
-                attack_info = await self.creature_attack(creature)
-                if attack_info:
-                    attack_events.append(attack_info)
-        
-        # Return both attack and movement events for broadcasting
+            for target in self.get_players_in_room(creature.room_id):
+                if target.is_disconnected:
+                    continue
+                if self.roll(creature.attack_chance, activity) or \
+                        (creature.behavior == 'A' and self.roll(creature.secondary_attack, activity)):
+                    attack_events.append(await self.creature_attack(creature, target))
+            if self.roll(100 * creature.teleport_chance, activity):
+                movement_events.append(await self.teleport_creature(creature))
+            if self.roll(10 * creature.teleport_chance, activity):
+                walked = await self.walk_creature(creature)
+                if walked:
+                    movement_events.append(walked)
         return {"attacks": attack_events, "movements": movement_events}
-    
+
     def add_player(self, player: Player):
         """Add a player to the game"""
         self.players[player.name] = player
@@ -264,15 +254,13 @@ class GameState:
             del self.players[player.name]
     
     def get_player(self, name: str) -> Optional[Player]:
-        """Get a player by display name (case-insensitive, uppercase match)"""
-        # Apply BBC Micro FNB function: uppercase, letters only
+        """A caver by login name (the server's own key), else by the name in use (FNB)"""
         normalized_name = ''.join(c.upper() for c in name if c.isalpha())
-        
-        # Search by display_name (not login name)
+        if normalized_name in self.players:
+            return self.players[normalized_name]
         for player in self.players.values():
             if player.display_name.upper() == normalized_name:
                 return player
-        
         return None
     
     @property
@@ -405,44 +393,22 @@ class GameState:
             "appear_msg": rand.choice(appear_msgs)
         }
     
-    async def walk_creature(self, creature: Creature):
-        """Move creature to an adjacent room (normal movement)"""
-        import random as rand
-        
+    async def walk_creature(self, creature: Creature, direction: str = None):
+        """
+        PROCI (3460): one of the six ways at random (or the one given), and
+        only if the room has it
+        """
+        room = self.get_room(creature.room_id)
+        if not room:
+            return None
+        way = direction or random.choice(cave_data.DIRECTIONS).lower()
+        new_room = room["exits"].get(way)
+        if not new_room or new_room == creature.room_id:                # 3520 IFu=d OR d=0 ENDPROC
+            return None
         old_room = creature.room_id
-        room = self.get_room(old_room)
-        
-        if not room or not room.get("exits"):
-            return None
-        
-        # Pick a random exit
-        exits = list(room["exits"].values())
-        if not exits:
-            return None
-        
-        new_room = rand.choice(exits)
-        
-        # Remove from current room
-        if creature.room_id in self.creatures_by_room:
-            if creature.obj_id in self.creatures_by_room[creature.room_id]:
-                self.creatures_by_room[creature.room_id].remove(creature.obj_id)
-        
-        # Move to new room
-        creature.room_id = new_room
-        
-        # Add to new room
-        if new_room not in self.creatures_by_room:
-            self.creatures_by_room[new_room] = []
-        self.creatures_by_room[new_room].append(creature.obj_id)
-        
-        # Return movement messages for broadcasting
-        return {
-            "type": "walk",
-            "old_room": old_room,
-            "new_room": new_room,
-            "creature_name": creature.name
-        }
-    
+        await self.move_creature(creature, new_room)
+        return {"type": "walk", "old_room": old_room, "new_room": new_room, "creature_name": creature.name}
+
     async def move_creature(self, creature: Creature, target_room: int):
         """Move creature to a specific room (for SUMMON command)"""
         old_room = creature.room_id
@@ -466,20 +432,12 @@ class GameState:
             "creature_name": creature.name
         }
     
-    async def creature_attack(self, creature: Creature):
-        """Creature attacks a player in the same room"""
-        players = self.get_players_in_room(creature.room_id)
-        if not players:
-            return
-        
-        # Pick a target (prefer targeted player if in room)
-        target = None
-        if creature.target_player:
-            target = self.get_player(creature.target_player)
-            if not target or target.room_id != creature.room_id:
-                target = None
-        
-        if not target:
+    async def creature_attack(self, creature: Creature, target: Player = None):
+        """PROCQ (3250): a creature's blow at a caver in its room"""
+        if target is None:
+            players = [p for p in self.get_players_in_room(creature.room_id) if not p.is_disconnected]
+            if not players:
+                return None
             target = random.choice(players)
         
         # PROCQ (3250): ?&7702=d+RND(d)/2, d from B$; the victim's station does the rest

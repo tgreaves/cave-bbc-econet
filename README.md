@@ -185,6 +185,11 @@ Everything else follows CAVE's BASIC; these differ on purpose:
 - The cave keeps its state while nobody is in it (CAVE started it again for a caver logging in alone)
 - A caver who loses the connection has 5 minutes to come back
 - The up and down arrows bring back earlier commands
+- One shared world. In CAVE each station ran the creatures in its own room, so aggression and the creatures' state could differ from machine to machine until a Wizard's REGEN overwrote everyone's copy; here every creature acts everywhere, ANNOY and PACIFY are seen by all, and REGEN resets the cave for everyone
+- Creatures keep moving while a caver is part way through typing a command (CAVE's line 3480 held them back whenever the letters typed so far weren't in the exit list), and a dead creature can't be picked up
+- The two lines that crashed CAVE (DEPOSIT at line 3344, a successful BITE at 5540) do what they were meant to
+- A FORCEd caver sees the room they were forced into straight away, not at their next RETURN
+- A caver who has lost the connection can't be hit, SUMMONed, FORCEd or caught in a COLLAPSE
 
 ## Server Administration
 

@@ -20,7 +20,7 @@ async def test_objinit(cave):
 async def test_the_dead_bat_is_seen(cave):
     bob = cave.join("BOB", room=20)
     await bob.do("look")
-    assert "A Bat is here." in bob.lines()
+    assert "A Bat is here." in bob.room_lines()
 
 
 async def test_regen(cave):

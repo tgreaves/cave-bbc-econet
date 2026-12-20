@@ -1148,6 +1148,27 @@
                 b.vdu(12);                                 // 630 CLS: the game screen takes over
                 return 'game';
             }
+            if (result.code === 'already_in' || result.code === 'cave_full') {
+                // 630-800: the welcome, then the slot search finds you already
+                // in (730: five seconds, nothing skips it) or no slot free (800)
+                const [rule, , welcome, wizard] = literals(p, 630);
+                b.vdu(12);
+                b.vdu(31, 0, 6); await b.print(new Uint8Array(39).fill(rule[0]));
+                b.vdu(31, 0, 23); await b.print(welcome);
+                const [again, fresh] = literals(p, 660);
+                await b.print(result.welcome === 'wizard' ? wizard : result.welcome === 'new' ? fresh : again); b.newline();
+                if (result.code === 'already_in') {
+                    const [, error, sorry] = literals(p, 730);
+                    await b.print(error); b.newline();
+                    await b.print(sorry); b.newline();
+                    b.vdu(7);
+                    await clock.until(clock.vt + 500);
+                } else {
+                    await b.print(literals(p, 800)[0]); b.newline();
+                    await clock.inkey(100);
+                }
+                return 'quit';                             // *GOING
+            }
             if (result.code === 'wrong_password') {        // 600 PRINT"Sorry; I know someone called"'L$;...:PROCi:GOTO320
                 const [sorry, andThat, pw, tryAgain] = literals(p, 600);
                 await b.print(sorry); b.newline();

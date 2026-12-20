@@ -20,26 +20,28 @@ class Player:
             self.room_id = saved_data.get('room_id', 1)
             self.score = saved_data.get('score', 0)
             self.wizard = bool(saved_data.get('wizard', False))   # G, saved with the caver
+            # E$, as saved (570 INPUT#Y,E$,...): a Wizard's ALIAS stays with them
+            self.display_name = saved_data.get('alias') or name
             
             # Everything else starts fresh on login
             self.kills = 0
             self.deaths = 0
             self.inventory = []
             self.staff_charges = 0
-            self.vodka_level = 0
+            self.vodka_level = 1  # V=1 (line 200): sober is 1, drunk is more
             self.poisoned = False
             self.fast_mode = False  # BBC Micro: j=FALSE (line 200)
             self.has_magic_item = False  # BBC Micro: h=FALSE (line 200)
         else:
             # New player
-            self.room_id = 1  # Start at main entrance
+            self.room_id = random.randint(1, 3)  # 270 B=RND(3)
             self.score = 0
             self.wizard = False
             self.kills = 0
             self.deaths = 0
             self.inventory = []
             self.staff_charges = 0
-            self.vodka_level = 0
+            self.vodka_level = 1  # V=1 (line 200): sober is 1, drunk is more
             self.poisoned = False
             self.fast_mode = False  # BBC Micro: j=FALSE (line 200)
             self.has_magic_item = False  # BBC Micro: h=FALSE (line 200)
@@ -56,6 +58,14 @@ class Player:
         self.force_state = None  # None, 'awaiting_command', 'awaiting_method'
         self.force_target = None
         self.force_command = None
+
+        # PROCK's memory (1010-1170): f, the room last looked at in the light,
+        # and n, the room whose file was last loaded; and the stamina the
+        # station last published in its slot (!(A+12)=D), which USERS, PROCL
+        # and a FORCE by Strength read
+        self.f = 0
+        self.loaded_room = 0
+        self.published_stamina = int(self.stamina)
     
     def to_save_dict(self):
         """
@@ -67,7 +77,8 @@ class Player:
             'name': self.name,
             'room_id': self.room_id,
             'score': self.score,
-            'wizard': self.wizard        # PRINT#X,E$,H,B,G,G$: G goes in the file
+            'wizard': self.wizard,       # PRINT#X,E$,H,B,G,G$: G goes in the file
+            'alias': self.display_name if self.display_name != self.name else None,   # and E$
         }
         
     def enter_cave(self) -> list:
@@ -193,7 +204,7 @@ class Player:
     
     def take_damage(self, amount: int):
         """Take damage"""
-        self.stamina = max(0, self.stamina - amount)
+        self.stamina = self.stamina - amount                            # below 0 too: 1520 IFD<=0
         return self.stamina <= 0  # Returns True if dead
     
     def heal(self, amount: int):
@@ -208,20 +219,6 @@ class Player:
         """Rank, limit and carrying worked out again at once (SETSCORE, not in CAVE)"""
         self.enter_cave()
 
-    def charge_staff(self):
-        """Charge the Staff of Merlin when picked up (gets 7 charges)"""
-        self.staff_charges = 7
-    
-    def use_staff_charge(self) -> bool:
-        """
-        Use one charge from the Staff of Merlin
-        Returns True if charge was used, False if no charges left
-        """
-        if self.staff_charges > 0:
-            self.staff_charges -= 1
-            return True
-        return False
-    
     def has_staff(self) -> bool:
         """Check if player has the Staff of Merlin"""
         return self.has("Staff")
@@ -229,89 +226,6 @@ class Player:
     def has(self, name: str) -> bool:
         """Carrying the object called exactly this (CAVE's A$ names)"""
         return name in self.inventory
-    
-    def drink_vodka(self) -> dict:
-        """
-        Drink vodka - increases vodka level, heals stamina
-        Based on line 5300: V=V+1:?&A01=1:D=D+5+RND(2)
-        Line 5320: IFV>5 V=V-1:?&A01=0:D=D-7
-        
-        Note: Original game shows NO message when successfully drinking vodka
-        """
-        import random
-        
-        # Check if already too drunk
-        if self.vodka_level > 5:
-            self.vodka_level -= 1
-            damage = 7
-            self.take_damage(damage)
-            return {
-                "message": "WWhat!! MORE Vodka?",
-                "beeps": 1,
-                "too_drunk": True,
-                "damage": damage
-            }
-        
-        # Drink vodka (silently - no message in original)
-        self.vodka_level += 1
-        heal_amount = 5 + random.randint(1, 2)  # 6-7 stamina
-        self.heal(heal_amount)
-        
-        return {
-            "message": "",  # No message in original game
-            "healed": heal_amount,
-            "vodka_level": self.vodka_level
-        }
-    
-    def drink_poison(self) -> dict:
-        """
-        Drink poison - sets poisoned flag
-        Based on line 5340: M=TRUE:PRINT"It tastes terrible!"
-        """
-        self.poisoned = True
-        return {
-            "message": "It tastes terrible!",
-            "beeps": 1,
-            "poisoned": True
-        }
-    
-    def drink_medicine(self) -> dict:
-        """
-        Drink medicine - cures poison if poisoned, otherwise just tastes bad
-        Based on line 5350: M=FALSE:PRINT"You are cured"
-        Line 5360: PRINT"YUCK!"
-        """
-        if self.poisoned:
-            self.poisoned = False
-            return {
-                "message": "You are cured",
-                "cured": True
-            }
-        else:
-            return {
-                "message": "YUCK!",
-                "beeps": 1
-            }
-    
-    def update_vodka_level(self):
-        """
-        Slowly decrease vodka level over time (sobering up)
-        Based on line 1460: IFV>1 V=V-.001
-        Called each game tick
-        """
-        if self.vodka_level > 1:
-            self.vodka_level -= 0.001
-            if self.vodka_level < 1:
-                self.vodka_level = 0
-    
-    def update_poison_damage(self):
-        """
-        Apply poison damage over time
-        Based on line 1480: IFM D=D-0.05
-        Called each game tick
-        """
-        if self.poisoned:
-            self.take_damage(0.05)
     
     def is_drunk(self) -> bool:
         """Check if player is drunk (vodka level > 1)"""
@@ -354,10 +268,6 @@ class Player:
         # Cap at maximum
         if self.stamina > self.max_stamina:
             self.stamina = self.max_stamina
-        
-        # Prevent stamina from going below 0
-        if self.stamina < 0:
-            self.stamina = 0
         
         # Update last command time
         self.last_command_time = current_time

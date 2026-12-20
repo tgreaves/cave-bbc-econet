@@ -63,8 +63,8 @@ async def test_not_here(cave):
     assert bob.lines()[-1] == "But the Troll isn't here"
     await bob.do("hit ann")
     assert bob.lines()[-1] == "But Ann isn't here"
-    await bob.do("hit zed")
-    assert bob.lines()[-1] == "I don't know who that is"
+    await bob.do("hit zed")                           # FNA still runs on the Stick: both lines
+    assert bob.lines()[-2:] == ["I don't know who that is", "But Zed isn't here"]
     await bob.do("hit bob")
     assert "Myself???" in bob.lines()
 

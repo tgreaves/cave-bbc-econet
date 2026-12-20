@@ -71,7 +71,7 @@ async def test_tell_all_is_for_wizards(cave):
     await bob.do("tell all")
     assert bob.lines()[-1] == "Only Wizards can do that!!"
     await merlin.do("tell all")
-    assert merlin.got("message")[-1]["max"] == 39
+    assert merlin.got("message")[-1]["max"] == 40     # 4350: 30 more letters, 9 more for All
     await merlin.do("Gather at the altar")
     assert merlin.lines()[-1] == "Done."
     for caver in (bob, ann, merlin):                  # the message alone, to everyone
@@ -109,7 +109,7 @@ async def test_comings_and_goings(cave):
     assert "BOB has arrived." in cy.status()
     assert any("BOB is here" in r["text"] for r in cy.rooms()) is False   # cy didn't look
     await cy.do("look")
-    assert "BOB is here" in cy.lines()
+    assert "BOB is here" in cy.room_lines()
 
 
 async def test_wiz_vanishes(cave):
@@ -155,7 +155,7 @@ async def test_force_by_magic(cave):
 
 async def test_force_by_strength(cave, monkeypatch):
     bob, ann = cave.join("BOB", room=2, score=0), cave.join("ANN", room=2)
-    ann.player.stamina = 1
+    ann.player.stamina = ann.player.published_stamina = 1   # what her slot shows (4220 !(T+12))
     await bob.do("force ann")
     await bob.do("east")
     assert bob.lines()[-1] == "Use Magic or Strength (M/S)?"

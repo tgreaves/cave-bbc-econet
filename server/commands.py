@@ -258,25 +258,31 @@ class CommandParser:
 
     async def move(self, player: Player, direction: str) -> Dict:
         """
-        Move player in a direction
-        BBC Micro line 2230: IFLENC$=1ANDINSTR(F$,C$)=0PRINTG$(RND(3)):ENDPROC
-        Shows random invalid direction message if can't move
+        A way out (2240 and PROCP, 6380). Before you go, an aggressive live
+        creature here may follow you (6410): RND(1)<follow/1000. It leaves
+        first ("The X has left" on your own status line, PROCB), and you're
+        told "The X follows you!"
         """
         can_move, next_room = self.game_state.can_move(player, direction)
-        
         if not can_move:
-            # BBC Micro: PRINTG$(RND(3)) - random invalid direction message
-            return {"message": random.choice(cave_data.CANT_GO)}
-        
-        old_room = player.room_id
+            return {"message": random.choice(cave_data.CANT_GO)}       # 2230 PRINTG$(RND(3))
+        result = {"moved": True, "old_room": player.room_id, "direction": direction}
+        followers = []
+        for creature in sorted(self.game_state.get_creatures_in_room(player.room_id), key=lambda c: c.index):
+            if creature.is_dead or creature.behavior != 'A':
+                continue
+            if random.random() < creature.follow_chance / 1000:
+                walked = await self.game_state.walk_creature(creature, direction)
+                if walked:
+                    followers.append(creature.name)
+                    result.setdefault("room_note", []).append((walked["old_room"], f"The {creature.name} has left"))
+                    result.setdefault("room_note", []).append((walked["new_room"], f"The {creature.name} has just wandered in"))
+                    result.setdefault("status", []).append(f"The {creature.name} has left")
+        if followers:
+            result["message"] = "\n".join(f"The {name} follows you!" for name in followers)
         player.room_id = next_room
-        
-        return {
-            "moved": True,
-            "old_room": old_room,
-            "direction": direction
-        }
-    
+        return result
+
     @staticmethod
     def article(name: str) -> str:
         """PROCV (line 1220): "A", and an "n" for each capital vowel in the name"""
@@ -306,7 +312,7 @@ class CommandParser:
                 continue
             line = f"{p.display_name} is here"
             if player.rank == "Wizard":
-                line += f" stamina {int(p.stamina)}"
+                line += f" stamina {p.published_stamina}"               # 1350 !(T+12)
             lines.append(line)
         things = [(self.thing_order(o), o) for o in gs.get_objects_in_room(where)]
         things += [(c.index - 1, c.name) for c in gs.get_creatures_in_room(where)]
@@ -316,7 +322,7 @@ class CommandParser:
 
     async def look(self, player: Player) -> Dict:
         """LOOK (line 2540): PROCK"""
-        return {"message": self.room_text(player)}
+        return {"look": True}
 
     def find(self, player: Player, name: str):
         """
@@ -333,7 +339,7 @@ class CommandParser:
             return 'creature', anywhere[0]
         wanted = cave_data.fnb(name)
         for p in gs.players.values():
-            if cave_data.fnb(p.display_name) == wanted or p.name == wanted:
+            if cave_data.fnb(p.display_name) == wanted and not p.is_disconnected:   # $T; a ghost runs no station
                 return 'player', p
         return None, {"message": "I don't know who that is", "beeps": 1}
 
@@ -346,7 +352,7 @@ class CommandParser:
         if kind is None:
             return found
         if kind == 'creature':
-            return {"message": "\n"}                                     # 6310 PRINT
+            return {"message": " "}                                      # 6310 PRINT: one blank line
         if found.room_id != player.room_id and not (player.rank == "Wizard" or player.score >= 500):
             return {"message": f"But {name} is not here.", "beeps": 1}  # 6320
         return {"message": "\n".join(self.carried(found))}
@@ -409,7 +415,7 @@ class CommandParser:
                 return {"message": "Not Sent"}
             return {"broadcast": text}                                  # 3860 PROCD(1,B,E$+": "+M$)
         player.pending_input = answer
-        return {"message": "Enter Message to everyone in this room", "input": "text", "max": 30}
+        return {"message": "Enter Message to everyone in this room", "input": "text", "max": 31}     # 4350 IFLENT$>30: 31 letters
 
     async def who(self, player: Player) -> Dict:
         """USERS or CAVERS (PROCH, line 5630)"""
@@ -418,7 +424,7 @@ class CommandParser:
             line = p.display_name
             if player.rank == "Wizard":                                 # 5650 TAB(8);" stamina ";...;TAB(22);"stn ";...
                 line = line + " " * (8 - len(line)) if len(line) <= 8 else line + "\n" + " " * 8
-                line += f" stamina {int(p.stamina)}"
+                line += f" stamina {p.published_stamina}"               # !(T+12), as their slot has it
                 col = len(line.split("\n")[-1])
                 line = line + " " * (22 - col) if col <= 22 else line + "\n" + " " * 22
                 line += f"stn {getattr(p, 'station', 0)}"
@@ -442,8 +448,8 @@ class CommandParser:
 
     @staticmethod
     def rnd(n) -> float:
-        """RND(n): 1 to n for n of 1 or more, else a fraction"""
-        return random.randint(1, int(n)) if n >= 1 else random.random()
+        """RND(n), as the BBC does it (cave_data.rnd)"""
+        return cave_data.rnd(n)
 
     def creature_points(self, creature) -> int:
         """3320: Q=VAL(MID$(B$,20,3))/30:?&A01=1+RND(Q)+Q"""
@@ -512,7 +518,10 @@ class CommandParser:
                 damage = random.randint(1, 3) + (3 if stick else 0)
                 self.hurt_creature(player, found, damage, out, lambda c: f"The {D} is HIT! stamina now {c.stamina}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         by = f"{player.display_name} using the Stick" if stick else player.display_name      # 4530
         out["attack"] = {"victim": found.name, "kind": "hit", "damage": random.randint(1, 3) + (3 if stick else 0), "by": by}
@@ -527,7 +536,10 @@ class CommandParser:
             if self.creature_here(player, found, D, out):
                 self.hurt_creature(player, found, random.randint(1, 4) + 6, out, lambda c: f"The {D}'s Stamina={c.stamina}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         out["attack"] = {"victim": found.name, "kind": "stab", "damage": 6 + random.randint(1, 4), "by": player.display_name}
         return out
@@ -541,7 +553,10 @@ class CommandParser:
             if self.creature_here(player, found, D, out):
                 self.hurt_creature(player, found, random.randint(1, 10) + 50, out, lambda c: f"The {D}'s Stamina={c.stamina}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         out["attack"] = {"victim": found.name, "kind": "burn", "damage": random.randint(1, 10) + 50, "by": player.display_name}
         return out
@@ -561,10 +576,13 @@ class CommandParser:
                 out["inventory_changed"] = True
                 self.hurt_creature(player, found, random.randint(1, 10) + 30, out, lambda c: f"The {D} is SHOT stamina now {c.stamina}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         player.remove_item("Arrow")                                     # 4680 !&A18=T*&100: the target has it
-        found.add_item("Arrow")
+        found.inventory.append("Arrow")                                 # even with full hands
         out["inventory_changed"] = True
         out["attack"] = {"victim": found.name, "kind": "shoot", "damage": random.randint(1, 10) + 30, "by": player.display_name}
         return out
@@ -586,7 +604,10 @@ class CommandParser:
             if self.creature_here(player, found, D, out):
                 self.hurt_creature(player, found, random.randint(1, 40) + 100, out, lambda c: f"The {D} is !ZAPPED! stamina now {c.stamina}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         if found.has("Shield"):                                         # 4950: it comes back at you
             player.take_damage(random.randint(1, 40) + 100)
@@ -606,9 +627,16 @@ class CommandParser:
                 if random.randint(1, 3) != 1:
                     self.say_line(out, f"The {D} dodges away")
                     return out
-                self.hurt_creature(player, found, 3 + random.randint(1, 3), out, lambda c: f"The {D}'s Stamina={c.stamina}")
+                damage = 3 + random.randint(1, 3)
+                left = found.stamina - damage
+                self.hurt_creature(player, found, damage, out, lambda c: f"The {D}'s Stamina={c.stamina}")
+                if left <= 0:                                           # no ENDPROC after PROCE: PROCM too
+                    out.setdefault("status", []).append(f"The {D}'s Stamina={int(left)}")
             return out
-        if kind is None or not self.caver_here(player, found, D, out):
+        if kind is None:
+            self.say_line(out, f"But {D} isn't here", 1)               # FNA(&A00)
+            return out
+        if not self.caver_here(player, found, D, out):
             return out
         if random.randint(1, 3) != 1:                                   # 5510
             out["tell_target"] = found.name
@@ -638,6 +666,7 @@ class CommandParser:
             return out
         if kind is None:
             self.say_line(out, found["message"], found.get("beeps", 0))
+            self.say_line(out, f"But {D} isn't here", 1)               # 5440 FNA(&A00)
             return out
         if not self.caver_here(player, found, D, out):
             return out
@@ -744,7 +773,7 @@ class CommandParser:
         if player.room_id != 1:
             return {"message": "With what ??"}
         charges = gs.staff_charges
-        if charges != 0:                                                # 5034
+        if (gs.a02 >> 1) != 0:                                          # 5034 (?&A02DIV2)AND7<>0: AND binds last
             player.take_damage(self.rnd(charges) * 5)
             return {"message": "You are thrown against the wall."}
         gs.a02 |= 10                                                    # 5035: five charges
@@ -813,7 +842,7 @@ class CommandParser:
         """DRINK (PROCn, 5300): Vodka (a point, and stamina, to a limit), Poison, Medicine"""
         if D == "Vodka" and player.has("Vodka"):
             player.vodka_level += 1                                     # 5300 V=V+1:?&A01=1:D=D+5+RND(2)
-            player.heal(5 + random.randint(1, 2))
+            player.stamina += 5 + random.randint(1, 2)                  # uncapped until the next 2050
             if player.vodka_level > 5:                                  # 5320
                 player.vodka_level -= 1
                 player.take_damage(7)
@@ -963,42 +992,18 @@ class CommandParser:
         3345: N=20+RND(20):PRINT"...";N;" points.":H=H+N
         3345: REPEATN=RND(b):UNTILN>20ORN<16:!(&A00+15*4)=N:U=U-1:ENDPROC
         """
-        import random
-        
-        # Must be depositing treasure
-        if not item_name or "treasure" not in item_name.lower():
+        if item_name != "Treasure":                                    # 3341 D$<>"Treasure"
             return {"message": "You can't."}
-        
-        # Must have treasure in inventory
-        has_treasure = any("treasure" in item.lower() for item in player.inventory)
-        if not has_treasure:
+        if not player.has("Treasure"):                                  # 3343
             return {"message": "But you have no treasure !", "beeps": 1}
-        
-        # Must be in room 56 (the bank)
-        if player.room_id != 56:
+        if player.room_id != 56:                                        # 3344
             return {"message": "Not here I'm afraid."}
-        
-        # Award points (20-40)
-        points = 20 + random.randint(1, 20)
+        points = 20 + random.randint(1, 20)                             # 3345
         player.add_score(points)
-        
-        # Remove treasure from inventory
-        for item in player.inventory[:]:
-            if "treasure" in item.lower():
-                player.remove_item(item)
-                break
-        
-        # Respawn treasure in random room (not in wizard's domain 16-20)
-        # Line 3345: REPEATN=RND(b):UNTILN>20ORN<16
-        new_room = self.game_state.random_room()                       # RND(b), b=70
-        
-        # Add treasure to new room
-        if new_room not in self.game_state.objects:
-            self.game_state.objects[new_room] = []
-        self.game_state.objects[new_room].append("Treasure")
-        
+        player.remove_item("Treasure")
+        self.game_state.objects.setdefault(self.game_state.random_room(), []).append("Treasure")
         return {
-            "message": f"You deposit the treasure, which vanishes and you get credited with {points} points.",
+            "message": f"You deposit the treasure, which vanishesand you get credited with {points} points.",
             "inventory_changed": True
         }
     
@@ -1021,7 +1026,7 @@ class CommandParser:
                 return {"message": "Done.", "tell_all": True, "tell_message": text}
             return {"tell_target": found.name, "tell_message": f"{player.display_name}:{text}"}   # 4120
         player.pending_input = answer
-        return done("Enter Message", input="text", max=39 if D == "All" else 30)
+        return done("Enter Message", input="text", max=40 if D == "All" else 31)   # 4350: 30-(D$="All")*9
 
     async def annoy(self, player: Player, args: str) -> Dict:
         """ANNOY (PROCm, 3590): a creature here turns on you; a caver is told"""

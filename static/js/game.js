@@ -135,6 +135,7 @@ class CaveGame {
     // CAVE's line 630: the game screen takes over, and what the server sent
     // meanwhile is handled in order (anything arriving meanwhile joins it)
     async enterGame() {
+        this.startDrunkPasses();
         const buffer = this.loginBuffer || [];
         while (buffer.length) await this.handleMessage(buffer.shift());
         this.loginBuffer = null;
@@ -241,41 +242,35 @@ class CaveGame {
                 return;
             }
             
-            // Apply drunk typing effects if player is drunk
-            if (this.playerData && this.playerData.vodka_level > 1) {
-                const vodkaLevel = this.playerData.vodka_level;
-                console.log('Drunk typing active! Vodka level:', vodkaLevel);
-                let value = this.commandInput.value;
-                
-                // Random chance to replace last character with random letter
-                // Based on line 1440: IFV>1ANDRND(25)-1<V A$=CHR$(64+RND(26))
-                if (value.length > 0 && Math.random() * 25 < vodkaLevel) {
-                    const randomLetter = String.fromCharCode(65 + Math.floor(Math.random() * 26)); // A-Z
-                    console.log('Replacing last char with:', randomLetter);
-                    value = value.slice(0, -1) + randomLetter;
-                    this.commandInput.value = value;
-                }
-                
-                // Random chance to delete last character
-                // Based on line 1450: IFV>1ANDRND(25)-1<V A$=""
-                if (value.length > 0 && Math.random() * 25 < vodkaLevel) {
-                    console.log('Deleting last char');
-                    value = value.slice(0, -1);
-                    this.commandInput.value = value;
-                }
-            }
-            
             // CAVE's rules for what can be typed (PROCS for a command, FNK for a message)
             const typed = this.commandInput.value;
             const adminCommand = this.isAdmin && /^(ROOM|SETSCORE) /i.test(typed);   // not CAVE's: digits and spaces allowed
             const kept = this.inputMode === 'text' ? CaveGame.fnkCase(typed, this.textMax)
                 : adminCommand ? typed.toUpperCase() : CaveGame.caveCase(typed);
-            if (kept.length < typed.length) this.playBeep(1);   // VDU7: refused
+            // VDU7 for what's refused; FNK refuses a letter past its limit silently (4350)
+            const quietly = this.inputMode === 'text' && Array.from(typed).every((ch) => ch >= ' ');
+            if (kept.length < typed.length && !quietly) this.playBeep(1);
             this.commandInput.value = kept;
             this.commandDisplay.textContent = kept;
         });
         
         this.commandInput.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key.toLowerCase() !== 'u' || e.altKey || e.metaKey) return;
+            // Drunk (FNG, 1440-1450): the key may come out as another letter, or not at all
+            if (e.isTrusted && this.vodkaLevel() > 1 && (e.key.length === 1 || ['Enter', 'Backspace'].includes(e.key) || e.ctrlKey)) {
+                const key = this.drunkKey(e.ctrlKey ? 'CTRL-U' : e.key);
+                if (key !== e.key && !(e.ctrlKey && key === 'CTRL-U')) {
+                    e.preventDefault();
+                    if (key) this.typeKey(key);
+                    return;
+                }
+            }
+            // 3730 REPEATUNTILFNG=CHR$13: holding the rope, only RETURN does anything
+            if (this.holdingRope) {
+                e.preventDefault();
+                if (e.key === 'Enter') this.sendCommand();
+                return;
+            }
             // Handle single key mode (for FORCE Magic/Strength choice)
             if (this.singleKeyMode && (e.key.length === 1 || e.key === 'Enter') && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 e.preventDefault();
@@ -300,6 +295,7 @@ class CaveGame {
                 e.preventDefault();
                 if (this.inputMode === 'text') {
                     this.addMessage(`${this.commandInput.value}- FORGET THAT!`, 'normal');
+                    this.playBeep(1);                           // 4360: CHR$21 is below 32 too
                 } else {
                     this.addMessage(`${this.promptElement.textContent}${this.commandInput.value} - OH FORGET IT!!`, 'normal');
                 }
@@ -316,6 +312,9 @@ class CaveGame {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.sendCommand();
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab') {
+                e.preventDefault();                             // not a letter: VDU7 (1980, 4360)
+                this.playBeep(1);
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 this.navigateHistory(-1);
@@ -456,7 +455,7 @@ class CaveGame {
             if (this.loginBuffer) {
                 // Still on CAVE's login screen
                 if (!this.loginAnswered && data.type === 'error') {
-                    this.finishLogin({ ok: false, code: data.code, message: data.message });
+                    this.finishLogin({ ok: false, code: data.code, message: data.message, welcome: data.welcome });
                 } else {
                     this.loginBuffer.push(data);
                     if (!this.loginAnswered && data.type === 'welcome') this.finishLogin({ ok: true, newPlayer: !!data.new_player });
@@ -623,6 +622,7 @@ class CaveGame {
                 if (beeps > 0) {
                     this.playBeep(beeps);
                 }
+                if (data.sound) this.playSound(data.sound);
                 
                 // ACTIVITY's prompt stays on the line, and the key joins it
                 if (data.inline) {
@@ -648,7 +648,7 @@ class CaveGame {
                 // A second prompt: the next line follows FNK's rules, with no "*" in front
                 if (data.input === 'text') {
                     this.inputMode = 'text';
-                    this.textMax = data.max || 30;
+                    this.textMax = data.max || 31;
                     this.normalPrompt = this.promptElement.textContent;
                     this.promptElement.textContent = '';
                 }
@@ -761,7 +761,8 @@ class CaveGame {
             max_stamina: player.max_stamina,
             score: player.score,
             inventory: player.inventory,
-            vodka_level: player.vodka_level || 0,
+            vodka_level: player.vodka_level || 1,
+            vodkaAt: performance.now(),
             poisoned: player.poisoned || false,
             room_id: player.room_id || this.playerData.room_id || 1
         };
@@ -913,7 +914,7 @@ class CaveGame {
         let command = this.commandInput.value.trim();
         
         // Special case: if holding rope and user presses RETURN (empty command)
-        if (this.holdingRope && !command) {
+        if (this.holdingRope) {
             console.log('🪢 Releasing rope (RETURN pressed)');
             this.holdingRope = false;
             
@@ -951,6 +952,9 @@ class CaveGame {
         }
         
         if (!command) {
+            // 1920 IFA$=CHR$13PRINT:GOTO2050: the line is left, a new prompt comes
+            this.addMessage(this.promptElement.textContent, 'normal');
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ command: '' }));
             return;
         }
         console.log('Sending command:', command); // Debug log
@@ -1058,6 +1062,68 @@ class CaveGame {
         }
     }
     
+    // SOUND chan,amp,pitch,dur: a square wave at the 76489's nearest period
+    // (pitch 0 is 123.5 Hz), amplitude -15 loudest, duration in twentieths
+    playSound({ amplitude = -15, pitch = 53, duration = 1 }) {
+        if (!this.soundEnabled) return;
+        if (!this.audioContext) {
+            try { this.audioContext = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+        }
+        const period = Math.round(4000000 / (32 * 123.47 * Math.pow(2, pitch / 48)));
+        const osc = this.audioContext.createOscillator();
+        const gain = this.audioContext.createGain();
+        osc.type = 'square';
+        osc.frequency.value = 4000000 / (32 * period);
+        gain.gain.value = 0.3 * Math.min(15, -amplitude) / 15;
+        osc.connect(gain);
+        gain.connect(this.audioContext.destination);
+        const t = this.audioContext.currentTime;
+        osc.start(t);
+        osc.stop(t + duration / 20);
+    }
+
+    // V, sobering as the server's FNG does (1460: 0.001 a pass, 11.2 passes a second)
+    vodkaLevel() {
+        const p = this.playerData;
+        if (!p || !(p.vodka_level > 1)) return 1;
+        const passes = (performance.now() - (p.vodkaAt || performance.now())) / (1000 / 11.2);
+        return Math.max(1, p.vodka_level - passes * 0.001);
+    }
+
+    // 1440-1450: RND(25)-1<V turns the key to CHR$(64+RND(26)), then again swallows it
+    drunkKey(key) {
+        const v = this.vodkaLevel();
+        if (v <= 1) return key;
+        const chance = Math.min(25, Math.ceil(v + 1) - 1) / 25;
+        if (Math.random() < chance) key = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+        if (Math.random() < chance) key = null;
+        return key;
+    }
+
+    // A key as if typed: a letter into the line (with its rules), or RETURN
+    typeKey(key) {
+        if (!this.gameScreen.classList.contains('active') || this.commandInput.disabled) return;
+        if (this.holdingRope) return;
+        if (this.singleKeyMode) {
+            this.commandInput.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+            return;
+        }
+        if (key === 'Enter') { this.sendCommand(); return; }
+        if (key.length !== 1) return;
+        this.commandInput.value += key;
+        this.commandInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    // FNG's passes: drunk, a letter can come with no key pressed at all
+    startDrunkPasses() {
+        if (this.drunkTimer) return;
+        this.drunkTimer = setInterval(() => {
+            if (this.vodkaLevel() <= 1) return;
+            const key = this.drunkKey(null);
+            if (key) this.typeKey(key);
+        }, 1000 / 11.2);
+    }
+
     async playDiskOperation(type = 'read') {
         // Play complete disk operation using real BBC Micro disk sounds
         // Returns a promise that resolves when sound completes

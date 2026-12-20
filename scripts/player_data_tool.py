@@ -25,6 +25,8 @@ def calculate_checksum(data: dict) -> str:
     check_string = f"{data['name']}{data['score']}{data['room_id']}{data['password_hash']}"
     if data.get('wizard'):
         check_string += "G"
+    if data.get('alias'):
+        check_string += "E" + data['alias']
     return hashlib.md5(check_string.encode()).hexdigest()
 
 def load_player(filepath: str) -> dict:
@@ -46,6 +48,8 @@ def save_player(filepath: str, data: dict):
         'wizard': bool(data.get('wizard', False)),
         'password_hash': data['password_hash']
     }
+    if data.get('alias'):
+        saved_fields['alias'] = data['alias']
     
     # Calculate checksum
     saved_fields['checksum'] = calculate_checksum(saved_fields)

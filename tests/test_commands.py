@@ -56,7 +56,7 @@ async def test_look_lists_cavers_then_things(cave):
     bob = cave.join("BOB", room=30)
     cave.join("ANN", room=30)
     await bob.do("look")
-    lines = bob.lines()
+    lines = bob.room_lines()
     assert "The Portcullis is DOWN" in lines
     assert lines.index("ANN is here") < lines.index("A Dagger is here.")
 
@@ -65,7 +65,7 @@ async def test_a_wizard_sees_stamina(cave):
     merlin = cave.join("MERLIN", room=30, rank="Wizard")
     ann = cave.join("ANN", room=30)
     await merlin.do("look")
-    assert f"ANN is here stamina {int(ann.player.stamina)}" in merlin.lines()
+    assert f"ANN is here stamina {ann.player.published_stamina}" in merlin.room_lines()
 
 
 async def test_get_and_drop(cave):
@@ -135,11 +135,12 @@ async def test_mortuary(cave):
 
 async def test_drink(cave):
     bob = cave.join("BOB", items=("Vodka",))
-    for _ in range(5):
+    assert bob.player.vodka_level == 1                # 200 V=1
+    for _ in range(4):
         await bob.do("drink vodka")
-    assert bob.player.score == 5
+    assert bob.player.score == 4
     await bob.do("drink vodka")
-    assert bob.lines()[-1] == "WWhat!! MORE Vodka?" and bob.player.score == 5
+    assert bob.lines()[-1] == "WWhat!! MORE Vodka?" and bob.player.score == 4
     await bob.do("drink medicine")
     assert bob.lines()[-1] == "You do not have the Medicine"
 
