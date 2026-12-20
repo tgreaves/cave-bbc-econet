@@ -7,6 +7,9 @@
 * Fixed: SAY, TELL and ACTIVITY ask for the message or digit on a second prompt.
 * Fixed: Cavers arriving, leaving, vanishing and appearing are announced as in CAVE.
 * Fixed: The Crystal and the Staff have CAVE's names.
+* Fixed: Fighting as in CAVE: its damage, messages and points, the Arrow left with the target, double damage to a Wizard, a ZAP turned back by the Shield.
+* Fixed: Creatures' attacks are CAVE's ("I am struck by The Troll"), and only the victim sees them.
+* Fixed: CHARGE gives the Staff CAVE's five charges, kept with the lights in one byte.
 
 # 1.1.0 (2026-01-27)
 

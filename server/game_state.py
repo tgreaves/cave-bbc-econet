@@ -8,6 +8,7 @@ import re
 from typing import Dict, List, Optional
 from player import Player
 from creature import Creature, CREATURE_DATA, INITIAL_CREATURE_PLACEMENT
+import cave_data
 
 def convert_color_markup_to_html(text: str) -> str:
     """
@@ -411,8 +412,8 @@ class GameState:
         import random as rand
         
         # Messages for disappearing/appearing
-        disappear_msgs = ["vanishes", "dematerialises", "disappears"]
-        appear_msgs = ["appears", "materialises", "appears"]
+        disappear_msgs = cave_data.VANISHES                             # C$, F$: "s" is added
+        appear_msgs = cave_data.APPEARS
         
         old_room = creature.room_id
         
@@ -517,18 +518,15 @@ class GameState:
         if not target:
             target = random.choice(players)
         
-        # Calculate damage
-        damage = creature.calculate_damage()
-        target.take_damage(damage)
-        
-        print(f"DEBUG: {creature.name} attacks {target.name} for {damage} damage! (Stamina: {target.stamina}/{target.max_stamina})")
-        
-        # Return attack info for broadcasting
+        # PROCQ (3250): ?&7702=d+RND(d)/2, d from B$; the victim's station does the rest
+        d = creature.base_damage
+        damage = int(d + random.randint(1, d) / 2) & 0xFF if d >= 1 else 0
+        kinds = {2: "hit", 5: "poison", 6: "stab", 10: "bite", 11: "burn", 12: "zap", 13: "shoot"}
         return {
             "creature": creature.name,
             "target": target.name,
             "damage": damage,
-            "verb": creature.get_attack_verb(),
+            "kind": kinds.get(creature.attack_type),
             "room_id": creature.room_id
         }
     

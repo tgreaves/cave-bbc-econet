@@ -210,7 +210,7 @@ class CommandParser:
         if C == 'TELL':                                                    # 2660
             return await self.tell(player, args)
         if C == 'CHARGE':                                                  # 2665
-            return await self.charge_staff(player)
+            return await self.charge_staff(player, D)
         if C != 'QUIT':                                                    # 2670
             return self.dont_understand()
         return await self.quit_game(player)                                # 2680-2810
@@ -432,574 +432,217 @@ class CommandParser:
         """HELP (line 2570): everyone, the caller too, hears it"""
         return {"broadcast_all": f"{player.display_name} is calling for help!", "beeps": 1}
 
-    async def hit(self, player: Player, target_name: str) -> Dict:
-        """Hit a creature or player (bare hands or stick)"""
-        if not target_name:
-            return {"message": "Hit what?"}
-        
-        # Check for players first (PvP)
-        target_player = self.game_state.get_player(target_name)
-        if target_player and target_player.room_id == player.room_id:
-            return await self.attack_player(player, target_player)
-        
-        # Otherwise attack creature
-        return await self.attack_creature(player, target_name)
-    
-    async def attack_player(self, attacker: Player, target: Player) -> Dict:
-        """Player vs Player combat (matching BBC Micro behavior)"""
-        if attacker.name == target.name:
-            return {"message": "You can't attack yourself!"}
-        
-        # Determine weapon (check inventory for Stick)
-        has_stick = any("stick" in item.lower() for item in attacker.inventory)
-        weapon_bonus = 3 if has_stick else 0
-        
-        # Calculate damage (1-3 base + weapon bonus)
-        base_damage = random.randint(1, 3)
-        total_damage = base_damage + weapon_bonus
-        
-        # Apply damage
-        target_died = target.take_damage(total_damage)
-        
-        # BBC Micro: PROCG uses PRINT (main window), not PROCB (status bar)
-        # Attacker sees "Hitting [target]" in main window
-        message = f"Hitting {target.name}"
-        
-        if target_died:
-            attacker.kills += 1
-            attacker.score += 50  # PvP kill bonus
-            target.deaths += 1
-            # Respawn target at entrance
-            target.room_id = 1
-            target.respawn()
-            target.inventory = []  # Drop all items on death
-            
-            # Make all creatures forget about the dead player
-            self.game_state.reset_creatures_targeting_player(target.name)
-        
-        return {
-            "message": message,
-            # No "combat" flag - goes to main window, not status bar
-            "pvp": True,
-            "target_player": target.name,
-            "target_died": target_died
-        }
-    
-    async def attack_creature(self, player: Player, target_name: str) -> Dict:
-        """Attack a creature"""
-        # Get creatures in room
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        
-        if not creatures:
-            return {"message": "There's nothing here to attack."}
-        
-        # Find matching creature (case-insensitive partial match)
-        target_name_lower = target_name.lower()
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"There is no '{target_name}' here to attack."}
-        
-        # Check if creature is already dead
-        if target_creature.is_dead:
-            return {"message": f"The {target_creature.name} is already dead."}
-        
-        # HIT command only uses bare hands or stick (not other weapons)
-        weapon = None
-        if any("stick" in item.lower() for item in player.inventory):
-            weapon = "Stick"
-        
-        # Perform attack
-        result = await self.game_state.player_attack_creature(player, target_creature, weapon)
-        
-        # Build message (matching BBC Micro format)
-        message = f"The {result['creature_name']} is HIT! stamina now {target_creature.stamina}"
-        
-        if result['creature_died']:
-            message = f"The {result['creature_name']} is dead! You gain {result['points_awarded']} points."
-        elif not target_creature.is_aggressive:
-            # Creature becomes aggressive after first hit
-            pass  # Aggression is handled in game_state
-        
-        return {
-            "message": message,
-            "combat": True,
-            "creature_died": result['creature_died']
-        }
-    
-    async def zap(self, player: Player, target_name: str) -> Dict:
-        """Wizard zap attack using Staff of Merlin (requires wizard rank, staff, and charges)
-        Admin wizards can zap without the staff (unlimited charges)"""
-        if not target_name:
-            return {"message": "Zap what?"}
-        
-        # Check 1: Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can zap!"}
-        
-        # Check if player is an admin
-        admins = self.config.get("admins", [])
-        is_admin = player.name in admins
-        
-        # Check 2: Must have Staff of Merlin (unless admin)
-        if not is_admin and not player.has_staff():
-            return {"message": "You do not have the Staff of Merlin.", "beeps": 1}
-        
-        # Check 3: Staff must have charges (unless admin)
-        if not is_admin and player.staff_charges <= 0:
-            return {"message": "Nothing happens.", "beeps": 1}  # Staff is out of charges
-        
-        # Get creatures in room
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        
-        if not creatures:
-            return {"message": "There's nothing here to zap."}
-        
-        # Find matching creature
-        target_name_lower = target_name.lower()
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"There is no '{target_name}' here to zap."}
-        
-        if target_creature.is_dead:
-            return {"message": f"The {target_creature.name} is already dead."}
-        
-        # Use one charge from the staff (only if not admin and has staff)
-        if not is_admin and player.has_staff():
-            player.use_staff_charge()
-        
-        # Zap attack (Wizard zap does 50-75 damage)
-        result = await self.game_state.player_attack_creature(player, target_creature, "Staff")
-        
-        # BBC Micro format (line 4920 + 5020):
-        # Main area: "!ZAPPING!" (PROCG)
-        # Status area: "The [creature] is !ZAPPED! stamina now [X]" (PROCB)
-        main_message = "!ZAPPING!"
-        status_message = f"The {result['creature_name']} is !ZAPPED! stamina now {target_creature.stamina}"
-        
-        if result['creature_died']:
-            # Line 3310: PROCB("The "+creature+" is dead.")
-            status_message = f"The {result['creature_name']} is dead."
-        
-        return {
-            "message": main_message,
-            "status_message": status_message,
-            "style": "normal",  # Main message goes to main area, not status
-            "creature_died": result['creature_died'],
-            "beeps": 3  # ZAP = 3 beeps! (VDU7,7,7) - most dramatic!
-        }
+    # ------------------------------------------------------------------
+    # Fighting: PROCIA (HIT), PROCz (STAB), PROCy (BURN), PROCo (SHOOT),
+    # PROCFA (ZAP), PROCAA (BITE), PROCe (POISON). A creature is hurt here;
+    # a caver is sent the blow ("attack"), which main.py's receive_attack
+    # deals with as the victim's station did (lines 1610-1760)
+    # ------------------------------------------------------------------
 
-    async def stab(self, player: Player, target_name: str) -> Dict:
-        """Stab with dagger or knife"""
-        if not target_name:
-            return {"message": "Stab what?"}
-        
-        # Check if player has dagger or knife
-        has_dagger = any("dagger" in item.lower() for item in player.inventory)
-        has_knife = any("knife" in item.lower() for item in player.inventory)
-        
-        if not has_dagger and not has_knife:
-            return {"message": "But you do not have the dagger or knife!", "beeps": 1}
-        
-        weapon = "Dagger" if has_dagger else "Knife"
-        
-        # Get creatures in room
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        
-        if not creatures:
-            return {"message": "There's nothing here to stab."}
-        
-        # Find matching creature
-        target_name_lower = target_name.lower()
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"There is no '{target_name}' here to stab."}
-        
-        if target_creature.is_dead:
-            return {"message": f"The {target_creature.name} is already dead."}
-        
-        # Stab attack (21-30 damage matching BBC Micro)
-        result = await self.game_state.player_attack_creature(player, target_creature, weapon)
-        
-        # BBC Micro: PROCG displays "STABbing <target>" in main window
-        main_message = f"STABbing {target_creature.name}"
-        
-        # BBC Micro: PROCM displays stamina in status bar
-        status_message = f"The {result['creature_name']}'s Stamina={target_creature.stamina}"
-        
-        if result['creature_died']:
-            status_message = f"The {result['creature_name']} is dead!"
-        
-        return {
-            "message": main_message,  # Main window (no combat flag!)
-            "status_message": status_message,  # Status bar
-            "creature_died": result['creature_died']
-        }
-    
-    async def burn(self, player: Player, target_name: str) -> Dict:
-        """Burn with flamethrower"""
-        if not target_name:
-            return {"message": "Burn what?"}
-        
-        # Check if player has flamethrower
-        has_flamethrower = any("flamethrower" in item.lower() for item in player.inventory)
-        
-        if not has_flamethrower:
+    @staticmethod
+    def rnd(n) -> float:
+        """RND(n): 1 to n for n of 1 or more, else a fraction"""
+        return random.randint(1, int(n)) if n >= 1 else random.random()
+
+    def creature_points(self, creature) -> int:
+        """3320: Q=VAL(MID$(B$,20,3))/30:?&A01=1+RND(Q)+Q"""
+        q = creature.max_stamina / 30
+        return int(1 + self.rnd(q) + q) & 0xFF
+
+    def creature_dies(self, player: Player, creature, out: Dict):
+        """PROCE (3290): the mortuary, and the points"""
+        gs = self.game_state
+        if creature.room_id in gs.creatures_by_room and creature.obj_id in gs.creatures_by_room[creature.room_id]:
+            gs.creatures_by_room[creature.room_id].remove(creature.obj_id)
+        dead_in = creature.room_id
+        creature.room_id = 19
+        creature.stamina = 0
+        creature.is_dead = True
+        gs.creatures_by_room.setdefault(19, []).append(creature.obj_id)
+        if creature.name == "Dragon":                                  # 3290: everyone hears
+            out["broadcast_all"] = "The Dragon is Slain!!"
+            out["beeps"] = out.get("beeps", 0) + 1
+        else:
+            out.setdefault("room_note", []).append((dead_in, f"The {creature.name} has passed away"))   # 3310
+            out.setdefault("status", []).append(f"The {creature.name} is dead.")
+        player.kills += 1
+        out["credit"] = self.creature_points(creature)                  # FNG: "You are credited with N points"
+
+    def fight(self, player: Player, verb: str, args: str):
+        """PROCG, then who: (D, kind, found, out) with out ready to return"""
+        D, kind, found, lines, beeps = self.procg(player, verb, args)
+        out = {"message": "\n".join(lines), "beeps": beeps}
+        return D, kind, found, out
+
+    def say_line(self, out: Dict, text: str, beeps: int = 0):
+        out["message"] = "\n".join(filter(None, [out.get("message"), text]))
+        out["beeps"] = out.get("beeps", 0) + beeps
+
+    def creature_here(self, player: Player, creature, D: str, out: Dict) -> bool:
+        """FNC (5070): "But the X isn't here" """
+        if creature.room_id != player.room_id:
+            self.say_line(out, f"But the {D} isn't here", 1)
+            return False
+        return True
+
+    def caver_here(self, player: Player, target: Player, D: str, out: Dict) -> bool:
+        """FNA (5040): "But X isn't here" """
+        if target.room_id != player.room_id:
+            self.say_line(out, f"But {D} isn't here", 1)
+            return False
+        return True
+
+    def hurt_creature(self, player: Player, creature, damage: int, out: Dict, report) -> Dict:
+        """PROCJ(T,"A"): it turns on you; then its stamina, or PROCE"""
+        creature.make_aggressive()
+        creature.target_player = player.name
+        creature.stamina -= damage
+        if creature.stamina <= 0:
+            self.creature_dies(player, creature, out)
+        else:
+            out.setdefault("status", []).append(report(creature))
+        return out
+
+    async def hit(self, player: Player, args: str) -> Dict:
+        """HIT, STRIKE, THUMP, PUNCH or KICK (PROCIA, 4490)"""
+        D, kind, found, out = self.fight(player, "Hitting", args)
+        stick = player.has("Stick")
+        if kind == 'creature':                                          # PROCCA (4560)
+            if self.creature_here(player, found, D, out):
+                damage = random.randint(1, 3) + (3 if stick else 0)
+                self.hurt_creature(player, found, damage, out, lambda c: f"The {D} is HIT! stamina now {c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        by = f"{player.display_name} using the Stick" if stick else player.display_name      # 4530
+        out["attack"] = {"victim": found.name, "kind": "hit", "damage": random.randint(1, 3) + (3 if stick else 0), "by": by}
+        return out
+
+    async def stab(self, player: Player, args: str) -> Dict:
+        """STAB (PROCz, 5150): with the Dagger or the Knife"""
+        if not player.has("Dagger") and not player.has("Knife"):
+            return {"message": "But you do not have the dagger", "beeps": 1}
+        D, kind, found, out = self.fight(player, "STABbing ", args)
+        if kind == 'creature':                                          # PROCq (5220)
+            if self.creature_here(player, found, D, out):
+                self.hurt_creature(player, found, random.randint(1, 4) + 6, out, lambda c: f"The {D}'s Stamina={c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        out["attack"] = {"victim": found.name, "kind": "stab", "damage": 6 + random.randint(1, 4), "by": player.display_name}
+        return out
+
+    async def burn(self, player: Player, args: str) -> Dict:
+        """BURN (PROCy, 4780): with the Flamethrower"""
+        if not player.has("Flamethrower"):
             return {"message": "With what?", "beeps": 1}
-        
-        # Get creatures in room
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        
-        if not creatures:
-            return {"message": "There's nothing here to burn."}
-        
-        # Find matching creature
-        target_name_lower = target_name.lower()
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"There is no '{target_name}' here to burn."}
-        
-        if target_creature.is_dead:
-            return {"message": f"The {target_creature.name} is already dead."}
-        
-        # Burn attack (51-60 damage matching BBC Micro)
-        result = await self.game_state.player_attack_creature(player, target_creature, "Flamethrower")
-        
-        # BBC Micro: PROCG displays "BURNing <target>" in main window
-        main_message = f"BURNing {target_creature.name}"
-        
-        # BBC Micro: PROCM displays stamina in status bar
-        status_message = f"The {result['creature_name']}'s Stamina={target_creature.stamina}"
-        
-        if result['creature_died']:
-            status_message = f"The {result['creature_name']} is Frazzled!"
-        
-        return {
-            "message": main_message,  # Main window (no combat flag!)
-            "status_message": status_message,  # Status bar
-            "creature_died": result['creature_died']
-        }
-    
-    async def shoot(self, player: Player, target_name: str) -> Dict:
-        """Shoot with arrow at creature or player"""
-        if not target_name:
-            return {"message": "Shoot what?"}
-        
-        # Check if player has bow (BBC Micro line 4620)
-        has_bow = any("bow" in item.lower() for item in player.inventory)
-        
-        if not has_bow:
+        D, kind, found, out = self.fight(player, "BURNing", args)
+        if kind == 'creature':                                          # PROCp (4850)
+            if self.creature_here(player, found, D, out):
+                self.hurt_creature(player, found, random.randint(1, 10) + 50, out, lambda c: f"The {D}'s Stamina={c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        out["attack"] = {"victim": found.name, "kind": "burn", "damage": random.randint(1, 10) + 50, "by": player.display_name}
+        return out
+
+    async def shoot(self, player: Player, args: str) -> Dict:
+        """SHOOT (PROCo, 4620): the Bow and an Arrow, which ends up with the target"""
+        if not player.has("Bow"):
             return {"message": "You have nothing to SHOOT with.", "beeps": 1}
-        
-        # Check if player has arrow (BBC Micro line 4640)
-        has_arrow = any("arrow" in item.lower() for item in player.inventory)
-        
-        if not has_arrow:
+        if not player.has("Arrow"):
             return {"message": "You have no Arrow", "beeps": 1}
-        
-        # First check if target is a player
-        target_player = None
-        for p in self.game_state.players.values():
-            if p.player_id != player.player_id and p.room_id == player.room_id:
-                if target_name.lower() in p.name.lower():
-                    target_player = p
-                    break
-        
-        # If targeting a player
-        if target_player:
-            # Shoot attack (30-40 damage)
-            result = await self.game_state.player_attack_player(player, target_player, "Arrow")
-            
-            # Remove arrow from inventory and drop it in the room
-            arrow_item = None
-            for item in player.inventory:
-                if "arrow" in item.lower():
-                    arrow_item = item
-                    player.remove_item(item)
-                    break
-            
-            # Add arrow to current room's objects
-            if arrow_item:
-                if player.room_id not in self.game_state.objects:
-                    self.game_state.objects[player.room_id] = []
-                if arrow_item not in self.game_state.objects[player.room_id]:
-                    self.game_state.objects[player.room_id].append(arrow_item)
-            
-            message = f"You SHOOT {result['target_name']} with your Arrow for {result['damage']} damage!"
-            message += "\nYour arrow falls to the ground."
-            
-            if result['target_died']:
-                message += f"\n\n{result['target_name']} is dead!"
-            else:
-                message += f"\n{result['target_name']} has {target_player.stamina}/{target_player.max_stamina} stamina remaining."
-            
-            return {
-                "message": message,
-                "combat": True,
-                "target_died": result['target_died'],
-                "inventory_changed": True
-            }
-        
-        # Otherwise check for creatures
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        
-        if not creatures:
-            return {"message": "There's nothing here to shoot."}
-        
-        # Find matching creature
-        target_name_lower = target_name.lower()
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"There is no '{target_name}' here to shoot."}
-        
-        if target_creature.is_dead:
-            return {"message": f"The {target_creature.name} is already dead."}
-        
-        # Shoot attack (31-40 damage matching BBC Micro) - Arrow is dropped in current room
-        result = await self.game_state.player_attack_creature(player, target_creature, "Arrow")
-        
-        # Remove arrow from inventory and drop it in the current room
-        arrow_item = None
-        for item in player.inventory:
-            if "arrow" in item.lower():
-                arrow_item = item
-                player.remove_item(item)
-                break
-        
-        # Add arrow to current room's objects
-        if arrow_item:
-            if player.room_id not in self.game_state.objects:
-                self.game_state.objects[player.room_id] = []
-            if arrow_item not in self.game_state.objects[player.room_id]:
-                self.game_state.objects[player.room_id].append(arrow_item)
-        
-        # BBC Micro: PROCG displays "SHOOTing <target>" in main window
-        main_message = f"SHOOTing {target_creature.name}"
-        
-        # BBC Micro: PROCB displays result in status bar
-        status_message = f"The {result['creature_name']} is SHOT stamina now {target_creature.stamina}"
-        
-        if result['creature_died']:
-            status_message = f"The {result['creature_name']} is dead!"
-        
-        return {
-            "message": main_message,  # Main window (no combat flag!)
-            "status_message": status_message,  # Status bar
-            "creature_died": result['creature_died'],
-            "inventory_changed": True
-        }
+        D, kind, found, out = self.fight(player, "SHOOTing", args)
+        gs = self.game_state
+        if kind == 'creature':                                          # PROCh (4710)
+            if self.creature_here(player, found, D, out):
+                player.remove_item("Arrow")                             # 4730 !&A18=B: it falls in the room
+                gs.add_object_to_room(player.room_id, "Arrow")
+                out["inventory_changed"] = True
+                self.hurt_creature(player, found, random.randint(1, 10) + 30, out, lambda c: f"The {D} is SHOT stamina now {c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        player.remove_item("Arrow")                                     # 4680 !&A18=T*&100: the target has it
+        found.add_item("Arrow")
+        out["inventory_changed"] = True
+        out["attack"] = {"victim": found.name, "kind": "shoot", "damage": random.randint(1, 10) + 30, "by": player.display_name}
+        return out
 
-    async def bite(self, player: Player, target_name: str) -> Dict:
+    async def zap(self, player: Player, args: str) -> Dict:
         """
-        Bite target (can poison if player is poisoned)
-        BBC Micro lines 5470-5540 (PROCAA)
+        ZAP (PROCFA, 4910): Wizards, with the Staff and a charge (FNH). Not
+        in CAVE: an admin needs neither
         """
-        if not target_name:
-            return {"message": "Bite what?"}
-        
-        # Line 5470: PROCG("BITEing")
-        # First check if target is a creature
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name.lower() in creature.name.lower():
-                target_creature = creature
-                break
-        
-        # Line 5470: IFT>&A00PROCr:ENDPROC (if creature, use PROCr - bite creature)
-        if target_creature:
-            if target_creature.is_dead:
-                return {"message": f"The {target_creature.name} is already dead."}
-            
-            # Line 5580: IFRND(3)<>1PRINT"The ";D$;" dodges away":ENDPROC
-            import random
-            if random.randint(1, 3) != 1:
-                return {"message": f"The {target_creature.name} dodges away"}
-            
-            # Line 5600: S=!TAND&FFFF00:S=S-((3+RND(3))*&100)
-            # Damage is 3-6 (3+RND(3) where RND(3) is 0-2)
-            damage = 3 + random.randint(0, 2)
-            
-            # Apply damage manually
-            creature_died = target_creature.take_damage(damage)
-            
-            # Make creature aggressive if it wasn't already
-            if not creature_died:
-                target_creature.make_aggressive()
-                target_creature.target_player = player.name
-            
-            # Award points if creature died
-            if creature_died:
-                points = target_creature.max_stamina // 10
-                player.score += points
-                player.kills += 1
-                
-                # Move creature to mortuary (room 19)
-                if target_creature.room_id in self.game_state.creatures_by_room:
-                    if target_creature.obj_id in self.game_state.creatures_by_room[target_creature.room_id]:
-                        self.game_state.creatures_by_room[target_creature.room_id].remove(target_creature.obj_id)
-                
-                # Add to mortuary
-                target_creature.room_id = 19
-                if 19 not in self.game_state.creatures_by_room:
-                    self.game_state.creatures_by_room[19] = []
-                self.game_state.creatures_by_room[19].append(target_creature.obj_id)
-            
-            # Line 5610: PROCM (display stamina)
-            main_message = f"BITEing {target_creature.name}"
-            status_message = f"The {target_creature.name}'s Stamina={target_creature.stamina}"
-            
-            if creature_died:
-                status_message = f"The {target_creature.name} is dead!"
-            
-            return {
-                "message": main_message,
-                "status_message": status_message,
-                "creature_died": creature_died
-            }
-        
-        # Otherwise check for players
-        target_player = None
-        for p in self.game_state.players.values():
-            if p.player_id != player.player_id and p.room_id == player.room_id:
-                if target_name.lower() in p.name.lower():
-                    target_player = p
-                    break
-        
-        if not target_player:
-            return {"message": f"There is no '{target_name}' here to bite."}
-        
-        # Line 5500: IFFNA(T)ENDPROC (check if target exists)
-        # Line 5510: IFRND(3)<>1PROCC(1,?(T+8),E$+" tries to BITE you!")
-        # Line 5510: PRINTD$;" dodges away":ENDPROC
-        import random
-        if random.randint(1, 3) != 1:
-            # Target dodges - send message to target
-            return {
-                "message": f"{target_player.display_name} dodges away",
-                "tell_target": target_player.name,
-                "tell_message": f"{player.display_name} tries to BITE you!"
-            }
-        
-        # Line 5520: PROCB(E$+" is BITEn")
-        # Line 5540: PROCC(10,?(T+8),CHR$3+RND(3))+E$)
-        # Damage is 3-5 (CHR$3+RND(3) where RND(3) is 0-2)
-        damage = 3 + random.randint(0, 2)
-        target_player.take_damage(damage)
-        
-        # Line 5520: IFMPROCC(5,?(T+8),E$):ENDPROC
-        # If biter is poisoned (M=TRUE), poison the target (event 5)
-        poison_transferred = False
+        gs = self.game_state
+        if not self.is_admin(player):                                   # 4971 FNH
+            if not player.has("Staff"):
+                return {"message": "You do not have the Staff of Merlin."}
+            if gs.staff_charges == 0:
+                return {"message": "Nothing happens."}
+            gs.a02 = (gs.a02 - 2) & 0xFF                                # 4975 ?&A02=?&A02-2
+        D, kind, found, out = self.fight(player, "!ZAPPING!", args)
+        if kind == 'creature':                                          # PROCDA (4980)
+            if self.creature_here(player, found, D, out):
+                self.hurt_creature(player, found, random.randint(1, 40) + 100, out, lambda c: f"The {D} is !ZAPPED! stamina now {c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        if found.has("Shield"):                                         # 4950: it comes back at you
+            player.take_damage(random.randint(1, 40) + 100)
+            out["tell_target"] = found.name
+            out["tell_message"] = f"Your shield protects you from a ZAP from{player.display_name}. His stamina is {int(player.stamina)}"
+            return out
+        out["attack"] = {"victim": found.name, "kind": "zap", "damage": random.randint(1, 40) + 100, "by": player.display_name}
+        return out
+
+    async def bite(self, player: Player, args: str) -> Dict:
+        """BITE (PROCAA, 5470): a third of the time; a poisoned biter passes it on"""
+        D, kind, found, out = self.fight(player, "BITEing", args)
+        if kind == 'creature':                                          # PROCr (5560)
+            if self.creature_here(player, found, D, out):
+                found.make_aggressive()
+                found.target_player = player.name
+                if random.randint(1, 3) != 1:
+                    self.say_line(out, f"The {D} dodges away")
+                    return out
+                self.hurt_creature(player, found, 3 + random.randint(1, 3), out, lambda c: f"The {D}'s Stamina={c.stamina}")
+            return out
+        if kind is None or not self.caver_here(player, found, D, out):
+            return out
+        if random.randint(1, 3) != 1:                                   # 5510
+            out["tell_target"] = found.name
+            out["tell_message"] = f"{player.display_name} tries to BITE you!"
+            self.say_line(out, f"{D} dodges away")
+            return out
+        out.setdefault("status", []).append(f"{player.display_name} is BITEn")   # 5520 PROCB on the biter's own screen
         if player.poisoned:
-            target_player.poisoned = True
-            poison_transferred = True
-        
-        # Check if target died
-        target_died = target_player.stamina <= 0
-        if target_died:
-            target_player.deaths += 1
-            player.kills += 1
-            player.add_score(10)  # Points for kill
-        
-        # Message for attacker
-        message = f"{target_player.display_name} is BITEn"
-        
-        # Message for victim (event 10: "You are BITEn by <attacker>")
-        victim_message = f"You are BITEn by {player.display_name}"
-        if poison_transferred:
-            victim_message += " - You are poisoned!"
-        
-        return {
-            "message": message,
-            "combat": True,
-            "beeps": 1,
-            "pvp": True,
-            "target_player": target_player.name,
-            "target_died": target_died,
-            "poison_transferred": poison_transferred,
-            "victim_message": victim_message
-        }
+            out["attack"] = {"victim": found.name, "kind": "poison", "damage": 0, "by": player.display_name}
+        else:
+            out["attack"] = {"victim": found.name, "kind": "bite", "damage": 3 + random.randint(1, 3), "by": player.display_name}
+        return out
 
-    async def poison(self, player: Player, target_name: str) -> Dict:
-        """
-        Poison another player or creature
-        BBC Micro lines 5380-5450 (PROCe)
-        """
-        # Line 5380: IF!&A0C<>A*&100PRINT"You do not have the poison":VDU7:ENDPROC
-        has_poison = any("poison" in item.lower() for item in player.inventory)
-        
-        if not has_poison:
+    async def poison(self, player: Player, args: str) -> Dict:
+        """POISON (PROCe, 5380): with the Poison"""
+        if not player.has("Poison"):
             return {"message": "You do not have the poison", "beeps": 1}
-        
-        # Line 5400: IFD$=C$D$=R$:PRINT"POISONing ";D$
-        if not target_name:
-            return {"message": "Poison what?"}
-        
-        # Line 5410: R$=D$:T=FND(D$):IFT>&A00PRINT"The cave ";D$;" thrives on POISON!!":VDU7:ENDPROC
-        # First check if target is a creature
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name.lower() in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if target_creature:
-            # Creatures thrive on poison!
-            return {"message": f"The cave {target_creature.name} thrives on POISON!!", "beeps": 1}
-        
-        # Otherwise check for players
-        target_player = None
-        for p in self.game_state.players.values():
-            if p.player_id != player.player_id and p.room_id == player.room_id:
-                if target_name.lower() in p.name.lower():
-                    target_player = p
-                    break
-        
-        if not target_player:
-            return {"message": f"There is no '{target_name}' here to poison."}
-        
-        # Line 5440: IFFNA(T)ENDPROC (check if target exists)
-        # Line 5450: PROCC(5,?(T+8),E$):ENDPROC (event 5 = poison target)
-        target_player.poisoned = True
-        
-        return {
-            "message": f"POISONing {target_player.display_name}",
-            "tell_target": target_player.name,
-            "tell_message": f"{player.display_name} has poisoned you!",
-            "beeps": 1
-        }
+        out = {"message": "", "beeps": 0}
+        D = args
+        if not args:                                                    # 5400 IFD$=C$D$=R$:PRINT"POISONing ";D$
+            D = getattr(player, "last_name", player.display_name)
+            self.say_line(out, f"POISONing {D}")
+        player.last_name = D
+        kind, found = self.find(player, D)
+        if kind == 'creature':
+            self.say_line(out, f"The cave {D} thrives on POISON!!", 1)  # 5410
+            return out
+        if kind is None:
+            self.say_line(out, found["message"], found.get("beeps", 0))
+            return out
+        if not self.caver_here(player, found, D, out):
+            return out
+        out["attack"] = {"victim": found.name, "kind": "poison", "damage": 0, "by": player.display_name}
+        return out
 
     async def teleport(self, player: Player, target_name: str) -> Dict:
         """
@@ -1309,38 +952,23 @@ class CommandParser:
             "inventory_changed": True  # Flag to update inventory display
         }
     
-    async def charge_staff(self, player: Player) -> Dict:
+    async def charge_staff(self, player: Player, D: str = "") -> Dict:
         """
-        Charge the Staff of Merlin at the altar (room 1)
-        Based on DEFPROCf from original game (line 5031)
+        CHARGE (PROCf, 5031): "CHARGE Staff" at the altar. CAVE doesn't check
+        that you're holding it
         """
-        # Must have the Staff of Merlin
-        if not player.has_staff():
-            # Random error message
-            messages = ["What?", "Eh?", "Pardon?"]
-            return {"message": random.choice(messages)}
-        
-        # Must be in room 1 (the altar)
+        gs = self.game_state
+        if D != "Staff":
+            return {"message": random.choice(cave_data.CANT_GO)}
         if player.room_id != 1:
             return {"message": "With what ??"}
-        
-        # If staff already has charges, player gets thrown against wall
-        if player.staff_charges > 0:
-            damage = random.randint(1, player.staff_charges) * 5
-            player.take_damage(damage)
-            return {
-                "message": f"You are thrown against the wall.\nYou take {damage} damage!",
-                "combat": True
-            }
-        
-        # Charge the staff (set to 7 charges, stored as 14 in ?&A02, divided by 2 = 7)
-        player.charge_staff()
-        
-        return {
-            "message": "The Staff of Merlin glows in your hand.",
-            "staff_charged": True
-        }
-    
+        charges = gs.staff_charges
+        if charges != 0:                                                # 5034
+            player.take_damage(self.rnd(charges) * 5)
+            return {"message": "You are thrown against the wall."}
+        gs.a02 |= 10                                                    # 5035: five charges
+        return {"message": "The Staff of Merlin glows in your hand."}
+
     async def wiz(self, player: Player) -> Dict:
         """
         Wizard command to teleport to room 16 (Wizard's domain)

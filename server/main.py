@@ -65,6 +65,51 @@ async def startup_event():
     print("🎮 Cave-Plus server started!")
     print("📍 Navigate to http://localhost:8000")
 
+# The blows a station received (FNG, lines 1610-1760): what the victim sees,
+# with its bells, and what the attacker is told back. A Wizard takes twice
+# the damage (D=D-(?&7702*(G*-1+1)), G being -1), except from a ZAP
+RECEIVED = {
+    "hit":   (None,                  2, "{victim} IS HIT! stamina down to {stamina}"),
+    "stab":  ("You are STABbed by",  1, "{victim} is STABbed. Stamina={stamina}"),
+    "bite":  ("You are BITEn by",    0, None),
+    "burn":  ("You are BURNed by",   2, "{victim} is Frazzled"),
+    "zap":   ("\x8dYou are\x88ZAPped\x89by ", 3, "{victim} is ZAPped. Stamina={stamina}"),
+    "shoot": ("You are SHOT by",     1, "{victim} is SHOT. Stamina now={stamina}"),
+}
+
+async def credit_points(player: Player, points: int):
+    """?&A01, read by FNG (1630): "You are credited with N points" """
+    player.add_score(points)
+    await send_to_player(player, {"type": "message", "text": f"You are credited with {points} points", "style": "combat", "beeps": 1})
+    await send_to_player(player, {"type": "player_update", "player": player.to_dict()})
+
+async def receive_attack(victim: Player, kind: str, damage: int, by: str, attacker: Player = None):
+    """
+    A blow arriving at the victim's station. `by` is who it's from as the
+    victim sees it ("BOB", "BOB using the Stick", "The Troll"); `attacker`
+    the caver to answer, if it was one (creatures don't hear back)
+    """
+    if attacker:
+        victim.last_attacker = attacker.name                            # g=?&7701
+    if kind == "poison":                                                # 1640 M=TRUE, silently
+        victim.poisoned = True
+        await send_to_player(victim, {"type": "player_update", "player": victim.to_dict()})
+        return
+    if kind == "zap" and victim.has("Shield"):                          # 1710: the Shield stops it
+        return
+    seen, bells, reply = RECEIVED[kind]
+    text = f"{random.choice(cave_data.I_AM_HIT) if kind == 'hit' else seen} by {by}" if kind != "zap" else f"{seen}{by}"
+    victim.take_damage(damage if kind == "zap" else damage * (2 if victim.rank == "Wizard" else 1))
+    await send_to_player(victim, {"type": "message", "text": text, "style": "combat", "beeps": bells})
+    await send_to_player(victim, {"type": "player_update", "player": victim.to_dict()})
+    if attacker and reply:
+        await send_to_player(attacker, {"type": "message", "text": reply.format(victim=victim.display_name, stamina=int(victim.stamina)),
+                                        "style": "combat", "beeps": 1})
+    if victim.stamina <= 0 and victim.name in game_state.players:      # 1520, at the victim's next keypress
+        await handle_player_death(victim)
+        game_state.remove_player(victim)
+        active_connections.pop(victim.name, None)
+
 async def handle_player_death(player: Player, skip_death_message: bool = False):
     """
     Handle player death with authentic BBC Micro death sequence
@@ -99,6 +144,17 @@ async def handle_player_death(player: Player, skip_death_message: bool = False):
             # Longer delay to let player process what's happening
             await asyncio.sleep(1.5)
         
+        # PROCF (3790): everyone hears you've gone, and what you carried stays in the room
+        await broadcast_to_all({"type": "message", "text": f"{player.display_name} has departed.", "style": "action", "beeps": 1})
+        for item in list(player.inventory):
+            player.remove_item(item)
+            game_state.add_object_to_room(player.room_id, item)
+        # 1520: PROCC(10+RND(H/20),g,...) puts points in your killer's ?&A01
+        killer = game_state.get_player(getattr(player, "last_attacker", None) or "")
+        if killer and killer.name != player.name and not skip_death_message:
+            q = player.score / 20
+            await credit_points(killer, int(10 + (random.randint(1, int(q)) if q >= 1 else random.random())) & 0xFF)
+
         # Save player data (PROCF cleanup)
         save_data = player.to_save_dict()
         if hasattr(player, 'password_hash'):
@@ -204,86 +260,40 @@ async def game_loop():
                     await broadcast_to_room(old_room, {
                         "type": "message",
                         "text": f"The {creature_name} has left",
-                        "style": "action"
+                        "style": "action",
+                        "beeps": 1
                     })
                     
                     await broadcast_to_room(new_room, {
                         "type": "message",
                         "text": f"The {creature_name} has just wandered in",
-                        "style": "action"
+                        "style": "action",
+                        "beeps": 1
                     })
                 else:
                     # Teleport messages (rare, magical) - go to status window
                     disappear_msg = movement["disappear_msg"]
                     appear_msg = movement["appear_msg"]
                     
-                    await broadcast_to_room(old_room, {
+                    await broadcast_to_room(old_room, {     # PROCO (3350): C$+"s "+LEFT$(O$,...)
                         "type": "message",
-                        "text": f"The {creature_name} {disappear_msg}",
-                        "style": "action"
+                        "text": f"The {creature_name} {disappear_msg}s " + random.choice(["", " into thin air"]),
+                        "style": "action",
+                        "beeps": 1
                     })
                     
-                    await broadcast_to_room(new_room, {
+                    await broadcast_to_room(new_room, {     # PROCO: F$+"s!"
                         "type": "message",
-                        "text": f"The {creature_name} {appear_msg}!",
-                        "style": "action"
+                        "text": f"The {creature_name} {appear_msg}s!",
+                        "style": "action",
+                        "beeps": 1
                     })
             
-            # Broadcast creature attacks to affected players
-            if attack_events:
-                for attack in attack_events:
-                    room_id = attack.get("room_id")
-                    creature_name = attack.get("creature")
-                    target_name = attack.get("target")
-                    damage = attack.get("damage")
-                    verb = attack.get("verb")
-                    
-                    # Notify target player
-                    target_player = game_state.get_player(target_name)
-                    if target_player:
-                        await send_to_player(target_player, {
-                            "type": "message",
-                            "text": f"The {creature_name} {verb} you for {damage} damage!",
-                            "style": "combat",
-                            "beeps": 2  # Being hit by creature = 2 beeps
-                        })
-                        
-                        # Update player stats
-                        await send_to_player(target_player, {
-                            "type": "player_update",
-                            "player": target_player.to_dict()
-                        })
-                        
-                        # Check if player died
-                        if target_player.stamina <= 0:
-                            target_player.deaths += 1
-                            
-                            # Make all creatures forget about this player
-                            game_state.reset_creatures_targeting_player(target_player.name)
-                            
-                            # Broadcast death to room before player is removed
-                            await broadcast_to_room(room_id, {
-                                "type": "message",
-                                "text": f"{target_player.display_name} has died!",
-                                "style": "combat"
-                            }, exclude=target_player.name)
-                            
-                            # Handle death sequence (save, show messages, GOING screen)
-                            await handle_player_death(target_player)
-                            
-                            # Remove player from game state
-                            game_state.remove_player(target_player)
-                            if target_player.name in active_connections:
-                                del active_connections[target_player.name]
-                            
-                            continue  # Skip room update since player is disconnected
-                    
-                    # Broadcast to others in room
-                    await broadcast_to_room(room_id, {
-                        "type": "message",
-                        "text": f"The {creature_name} {verb} {target_name}!",
-                        "style": "combat"
-                    }, exclude=target_name)
+            # Creature attacks (PROCQ, 3250): to the victim alone, as a blow from "The X"
+            for attack in attack_events or []:
+                target_player = game_state.get_player(attack.get("target"))
+                if target_player and attack.get("kind"):
+                    await receive_attack(target_player, attack["kind"], attack["damage"], f"The {attack['creature']}")
             
             await asyncio.sleep(1.0)  # 1 second tick
             
@@ -1496,70 +1506,19 @@ async def handle_command(player: Player, data: dict):
             "items": player.inventory
         })
     
-    # Handle PvP combat
-    if result.get("pvp"):
-        # Notify target player
-        target_name = result.get("target_player")
-        if target_name:
-            target_player = game_state.get_player(target_name)
-            if target_player:
-                # Check if this is a BITE command with custom victim message
-                if result.get("victim_message"):
-                    # BITE command: custom message for victim
-                    await send_to_player(target_player, {
-                        "type": "message",
-                        "text": result.get("victim_message"),
-                        "style": "combat",
-                        "beeps": 2  # Being bitten = 2 beeps
-                    })
-                else:
-                    # BBC Micro line 1610: 
-                    # Victim receives: PROCB(H$(RND(3))+" by "+attacker) - status bar
-                    # Attacker receives: PROCC sends back "victim IS HIT! stamina down to X"
-                    
-                    import random
-                    hit_messages = ["I am hit", "I am struck", "I am thumped"]
-                    hit_message = random.choice(hit_messages)
-                    
-                    # Message for victim: Status bar message
-                    await send_to_player(target_player, {
-                        "type": "message",
-                        "text": f"{hit_message} by {player.display_name}",
-                        "style": "combat",
-                        "beeps": 2  # Being hit = 2 beeps (VDU7,7)
-                    })
-                    
-                    # Message for attacker: Stamina feedback (status bar)
-                    # Line 1580: PROCB(?&7702) - received PROCC message displayed via PROCB
-                    await send_to_player(player, {
-                        "type": "message",
-                        "text": f"{target_player.display_name} IS HIT! stamina down to {target_player.stamina}",
-                        "style": "combat",
-                        "beeps": 1  # Notification beep for attacker
-                    })
-                
-                # Update target's stats
-                await send_to_player(target_player, {
-                    "type": "player_update",
-                    "player": target_player.to_dict()
-                })
-                
-                # If target died, handle death sequence
-                if result.get("target_died"):
-                    # Broadcast death to room
-                    await broadcast_to_room(target_player.room_id, {
-                        "type": "message",
-                        "text": f"{target_player.display_name} has been slain by {player.display_name}!",
-                        "style": "combat"
-                    }, exclude=target_player.name)
-                    
-                    # Handle death sequence (save, show messages, GOING screen)
-                    await handle_player_death(target_player)
-                    
-                    # Remove player from game state
-                    game_state.remove_player(target_player)
-                    if target_player.name in active_connections:
-                        del active_connections[target_player.name]
+    # Fighting (commands.py): your own status lines (PROCB), the room told
+    # (PROCD), points (?&A01), and a blow for another caver to take
+    for text in result.get("status", []):
+        await send_to_player(player, {"type": "message", "text": text, "style": "combat"})
+    for room_id, text in result.get("room_note", []):
+        await broadcast_to_room(room_id, {"type": "message", "text": text, "style": "action", "beeps": 1}, exclude=player.name)
+    if result.get("credit"):
+        await credit_points(player, result["credit"])
+    if result.get("attack"):
+        a = result["attack"]
+        victim = game_state.get_player(a["victim"])
+        if victim:
+            await receive_attack(victim, a["kind"], a["damage"], a["by"], attacker=player)
 
 async def send_room_update(player: Player):
     """
