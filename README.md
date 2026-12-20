@@ -2,9 +2,11 @@
 
 Cave (and later Cave-Plus) were MUDs for the [BBC Micro](https://en.wikipedia.org/wiki/BBC_Micro), initially released back in 1985.
 
-This is a modern-day recreation with authentic BBC Micro behavior, real-time multiplayer, combat, creatures, and original MODE 7 graphics!
+This is a modern-day recreation that plays as the original did: its commands, messages, fighting, creatures and timing are translated from CAVE's own BBC BASIC and checked against the original programs running in the [jsbeeb](https://github.com/mattgodbolt/jsbeeb) emulator. Several cavers play at once in the browser, on CAVE's 40-column MODE 7 screen with its teletext pictures.
 
-![Alt text](/cave-plus-screenshot.png?raw=true "Optional Title")
+![Two cavers in the Blue room: ANN warns BOB about the Dwarf, and BOB hits it](/cave-plus-screenshot.png?raw=true "Cave Plus 1.2.0")
+
+What's changed in each version: [CHANGELOG](CHANGELOG.md).
 
 I previously made a telnet recreation using the Ranvier MUD engine, and that can be found here: https://github.com/tgreaves/ranviermud-cave 
 
@@ -19,18 +21,20 @@ https://cave.extricate.org
 ### Option 1: Docker (Recommended)
 
 ```bash
-# Build the image
+# Build the image (docker-compose.yml uses it but doesn't build it)
 docker build -t cave-bbc-econet:latest .
 
-# Or use docker-compose to build and run
-docker-compose up -d
+# Run it on port 1985, with the saves in a volume
+docker compose up -d
 
 # View logs
-docker-compose logs -f
+docker compose logs -f
 
 # Stop
-docker-compose down
+docker compose down
 ```
+
+The image doesn't include `config.json`, so admins and the other settings below need it mounted: add `./config.json:/app/config.json:ro` to the service's volumes.
 
 ### Option 2: Local Python
 
@@ -62,24 +66,34 @@ Before the login screen comes everything the original showed while it loaded ove
 - **MC** and **Check** - the gear check, then CAVE's own "Please wait."
 - **CAVE's login screen** - its own header, prompts and messages. Names follow its rules: letters only, not the name of an object or creature, and at most 7 letters for a new caver
 
-**Escape** skips to the login screen. The programs are translated line by line in `static/js/intro.js`, on a model of the BBC's screen, VDU drivers, sound queue and clock, and were checked against the originals running in the jsbeeb emulator. See [the loading sequence](original/cave-plus/analysed/docs/LOADING-SEQUENCE.md) for what it does, how it was checked, and what happens if you answer **T**.
+**Escape** skips to the login screen, as does the prompt under the screen. The programs are translated line by line in `static/js/intro.js`, on a model of the BBC's screen, VDU drivers, sound queue and clock, and were checked against the originals running in the jsbeeb emulator. See [the loading sequence](original/cave-plus/analysed/docs/LOADING-SEQUENCE.md) for what it does, how it was checked, and what happens if you answer **T**.
 
 ### Core Systems
-- **Real-time Multiplayer** - WebSocket-based with instant updates
-- **157 Rooms** - Complete cave system with directional exits
-- **25 Original Graphics** - BBC Micro Teletext Mode 7 graphics (PNG)
-- **Teletext Colors** - Authentic color codes preserved in room descriptions
-- **Authentic BBC Micro UI** - MODE 7 terminal with Bedstead font
-- **Player Persistence** - Save/load with password authentication
-- **Disconnect Handling** - 5-minute timeout, reconnection support
+- **Real-time Multiplayer** - several cavers in one shared cave, over WebSockets
+- **157 Rooms** - CAVE's own room files, teletext colours included
+- **25 Original Pictures** - the MODE 7 graphics, laid over the text as CAVE drew them
+- **The MODE 7 Screen** - 40 columns in the Bedstead font: six status lines, CAVE's row of asterisks, then the scrolling text
+- **CAVE's Timing** - each room takes CAVE's time to appear, with the disc's sounds, and the game's loop runs at the speed it ran on a BBC Micro
+- **Saved Cavers** - name, password, score and room, saved at QUIT as CAVE did
+- **Disconnect Handling** - 5 minutes to come back after a dropped connection
 - **Interactive Map** - Real-time dungeon map with player position tracking
 
-### Creatures & AI
-- **27 Creatures** - the Dragon, Troll, Author, Spider, snakes, Goblin, Necromancer and more, from CAVE's own DATA
-- **Movement** - they wander, teleport and follow you
-- **Attacks** - they hit, stab, bite, burn or zap
-- **Mortuary** - the dead go to room 19
+### Creatures
+- **27 Creatures** - the Dragon, Troll, Author, Spider, snakes, Goblin, Necromancer and more, from CAVE's own DATA, placed as its OBJINIT file has them
+- **Movement** - they wander and teleport, and an ANNOYed one may follow you out of a room
+- **Attacks** - they hit, stab, bite, burn or zap, at CAVE's pace: the loop slows with every creature in the room, as it did on a BBC Micro (timed in jsbeeb; see `scripts/fng-timing/`), and ANNOYed ones strike far more often
+- **Mortuary** - the dead go to room 19, and a Wizard can DEPLOY them again
 - **Activity** - how lively they are (0-9), set by a Wizard
+
+### Ranks
+
+Worked out at login, as CAVE did (lines 840-880), so points earned in play count from your next login:
+- Under 151 points: no rank; carry 2
+- Warrior: 151-499 points; carry 3
+- Master Caver: 500 or more; carry 4
+- Wizard: the first login with 1000 or more ("You have been given the rank of WIZARD"), and for good after that; carry 5
+
+The stamina limit is 50 + score/5, plus 250 for a Wizard, 50 for a Master Caver and 25 for a Warrior. Dying doesn't save: you come back as you were at your last QUIT.
 
 ### Items & Objects
 15 objects:
@@ -250,21 +264,7 @@ SETSCORE <playername> <score>
 SETSCORE FOOBAR 1500
 ```
 
-**Effects:**
-- Updates player's score immediately
-- Recalculates rank based on new score
-- Recalculates max stamina based on new rank
-- Sets current stamina to max
-- Sends real-time update to connected players
-- Works on any player in the game (including the admin themselves)
-
-**Ranks** (as CAVE works them out at login, lines 840-880; points earned in play count from the next login):
-- Under 151 points: no rank; carry 2
-- Warrior: 151-499 points; carry 3
-- Master Caver: 500 or more; carry 4
-- Wizard: the first login with 1000 or more ("You have been given the rank of WIZARD"), and for good after that; carry 5
-
-The stamina limit is 50 + score/5, plus 250 for a Wizard, 50 for a Master Caver and 25 for a Warrior.
+**Effects:** the caver's rank, stamina limit and carrying are worked out again at once (see [Ranks](#ranks)), their stamina is set to the limit, and their screen is updated. It works on any caver in the game, the admin included.
 
 ### Player Data Tool
 
@@ -293,12 +293,13 @@ Player files are stored in `player_data/` as JSON with only essential fields:
   "score": 1000,
   "room_id": 1,
   "wizard": true,
+  "alias": "ZED",
   "password_hash": "...",
   "checksum": "..."
 }
 ```
 
-`wizard` is CAVE's G, saved with the caver: once a Wizard, always one. Rank, stamina, inventory, kills and deaths are worked out or reset at login. Dying doesn't save (CAVE went straight to GOING), so a caver who dies comes back as they were at their last QUIT.
+`wizard` is CAVE's G, saved with the caver: once a Wizard, always one. `alias` is a Wizard's ALIAS, saved as CAVE saved E$ (only when it differs from the login name). Rank, stamina, inventory, kills and deaths are worked out or reset at login. Dying doesn't save (CAVE went straight to GOING), so a caver who dies comes back as they were at their last QUIT.
 
 ---
 
@@ -310,15 +311,17 @@ pytest                                  # the server: commands, several cavers a
 node --test tests/js/*.test.cjs         # the browser side: typing rules, teletext, the loading sequence
 ```
 
-The server tests log cavers in (some through the real WebSocket endpoint) and check what each one's screen is sent: who hears a SAY, what a victim and an attacker are told, where things end up. The expected messages are CAVE's own, from its BASIC. `scripts/intro-reference/` checks the loading sequence against the original programs running in jsbeeb.
+The server tests log cavers in (some through the real WebSocket endpoint) and check what each one's screen is sent: who hears a SAY, what a victim and an attacker are told, where things end up, how often creatures strike. The expected messages are CAVE's own, from its BASIC.
+
+Two scripts check against the original programs running in jsbeeb: `scripts/intro-reference/` for the loading sequence, and `scripts/fng-timing/` for the speed of CAVE's game loop and how often its creatures strike.
 
 ## Key Locations
 
 - **Room 1** - Main Entrance / Altar (charge Staff of Merlin here)
 - **Room 12** - Green Room (light switch)
-- **Room 16-20** - Wizard's Domain (restricted to Wizards)
+- **Room 16-20** - Wizard's Domain (WIZ takes a Wizard to room 16)
 - **Room 19** - Mortuary (dead creatures)
-- **Room 20** - Armoury (defensive items)
+- **Room 20** - Armoury
 - **Room 29-30** - Portcullis (use PULL command)
 - **Room 56** - Bank (deposit treasure for points)
 - **Room 72** - Hall of Knowledge (tutorial)
@@ -328,24 +331,23 @@ The server tests log cavers in (some through the real WebSocket endpoint) and ch
 ## Architecture
 
 ```
-Browser (WebSocket Client)
+Browser (WebSocket client: the MODE 7 screen, CAVE's typing rules)
     ↕ JSON messages
-FastAPI Server (Python)
-    ↕ Game state updates
-Game State (Rooms, Players, Objects, Creatures)
-    ↕ Async game loop (1 second tick)
-Creature AI (Movement, Targeting, Attacks)
+FastAPI Server (Python): CAVE's commands, one shared cave
+    ↕
+Game loop: each caver's station runs CAVE's key-wait loop (FNG) at its
+own pace, with the creatures' rolls (PROCEA) for its room
 ```
 
 ### Project Structure
 
 ```
-cave-plus-web/
+cave-bbc-econet/
 ├── server/
 │   ├── main.py          - FastAPI WebSocket server
 │   ├── game_state.py    - Game state management
 │   ├── player.py        - Player class with stats
-│   ├── creature.py      - Creature AI and behavior
+│   ├── creature.py      - Creatures, from CAVE's DATA
 │   ├── commands.py      - CAVE's commands (PROCT and the procedures it calls)
 │   ├── cave_data.py     - CAVE's DATA file: its messages, directions, objects and creatures
 │   ├── player_data.py   - Save/load system
@@ -361,16 +363,18 @@ cave-plus-web/
 │   └── graphics/        - 25 room graphics (PNG)
 ├── player_data/         - Saved player files (JSON)
 ├── config.json          - Server configuration
-├── rooms-parsed.yml     - 157 rooms with Teletext colors
+├── rooms-parsed.yml     - 157 rooms and their exits (the text comes from CAVE's R files in static/intro/R)
 ├── requirements.txt     - Python dependencies
 ├── Dockerfile           - Docker image definition
 ├── docker-compose.yml   - Docker orchestration
+├── tests/               - pytest (the server) and node --test (the browser)
 ├── scripts/             - Utility scripts
 │   ├── player_data_tool.py  - Manage player data offline
 │   ├── parse_rooms.py       - Parse room files
 │   ├── teletext_to_png.py   - Convert graphics
 │   ├── list_basic.py        - List tokenised BBC BASIC, teletext codes kept
-│   └── intro-reference/     - Check the loading sequence against the original in jsbeeb
+│   ├── intro-reference/     - Check the loading sequence against the original in jsbeeb
+│   └── fng-timing/          - Time CAVE's game loop and creature attacks in jsbeeb
 └── original/            - Original BBC Micro files
     ├── cave/            - Original CAVE game
     └── cave-plus/       - Original CAVE-PLUS game
@@ -385,20 +389,20 @@ cave-plus-web/
 - **Uvicorn** - ASGI server
 - **WebSockets** - Real-time bidirectional communication
 - **PyYAML** - YAML data parsing
-- **Asyncio** - Asynchronous game loop (1 second tick)
-- **bcrypt** - Password hashing
+- **Asyncio** - the game loop: CAVE's passes at each station, timed from the original
+- **SHA-256** - Password hashing (hashlib)
 
 ### Frontend
 - **Vanilla JavaScript** - No frameworks
 - **WebSocket API** - Real-time server communication
-- **CSS Grid** - MODE 7 terminal layout (40×25 characters)
+- **CSS** - the MODE 7 screen (40×25 characters)
 - **Bedstead Font** - Authentic BBC Micro font
 - **Teletext Colors** - HTML spans with CSS color classes
 
 ### Data Format
-- **YAML** - Room definitions with Teletext color markup
+- **YAML** - Room exits (rooms-parsed.yml)
 - **JSON** - Player save files and WebSocket messages
-- **PNG** - Converted Teletext graphics (320×64 pixels)
+- **PNG** - Converted Teletext graphics (640×112 pixels)
 
 ### BBC Micro Authenticity
 - **MODE 7** - Teletext display mode (40×25 characters)
