@@ -26,7 +26,7 @@
 * Fixed: New cavers start in one of the first three rooms; a Wizard's ALIAS is saved.
 * Fixed: DEPOSIT, BITE, SHOOT, CHARGE, INVENT, DRINK and fighting someone not there give CAVE's results.
 * Fixed: Holding the rope, only RETURN does anything; an empty RETURN gives a new prompt; the side arrows ring the bell.
-* Fixed: The prompt comes back after a command's output, so a new room appears before it.
+* Fixed: The prompt comes back after a command's output, so a new room appears before it, and the screen no longer jumps a line while the disc runs.
 * Fixed: USERS and a Wizard's LOOK show the stamina a caver last published, as CAVE did.
 
 # 1.1.0 (2026-01-27)

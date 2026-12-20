@@ -497,11 +497,9 @@ class CaveGame {
                 console.log('🖴 Disk activity started:', data.operation);
                 this.diskActivityInProgress = true;
                 
-                // Hide prompt during disk activity
-                this.promptElement.style.display = 'none';
-                this.commandDisplay.style.display = 'none';
-                const cursorDisk = this.messageLog.querySelector('.cursor');
-                if (cursorDisk) cursorDisk.style.display = 'none';
+                // Hide the prompt during disk activity. Hidden, not taken out: its
+                // row stays, so the screen doesn't jump a line and back
+                this.messageLog.classList.add('disk-busy');
                 
                 const operation = data.operation || 'read';
                 await this.playDiskOperation(operation);
@@ -517,14 +515,7 @@ class CaveGame {
                 // Show prompt after all queued messages are processed
                 // BUT only if input hasn't been disabled (e.g., during QUIT/death)
                 console.log('🖴 Disk activity done. Input disabled?', this.commandInput.disabled);
-                if (!this.commandInput.disabled) {
-                    console.log('   Re-showing prompt');
-                    this.promptElement.style.display = 'inline';
-                    this.commandDisplay.style.display = 'inline';
-                    if (cursorDisk) cursorDisk.style.display = 'inline';
-                } else {
-                    console.log('   Keeping prompt hidden (input disabled)');
-                }
+                this.messageLog.classList.remove('disk-busy');
                 
                 // Scroll to show the prompt
                 this.messageLog.scrollTop = this.messageLog.scrollHeight;

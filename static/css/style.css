@@ -101,7 +101,10 @@ body {
    after its delay, as CAVE's PROCK) comes before the next prompt */
 #message-log.busy #prompt,
 #message-log.busy #command-display,
-#message-log.busy .cursor {
+#message-log.busy .cursor,
+#message-log.disk-busy #prompt,
+#message-log.disk-busy #command-display,
+#message-log.disk-busy .cursor {
     visibility: hidden;
 }
 
