@@ -1,0 +1,18 @@
+# 1.2.0 (in progress)
+
+* New: The original loading sequence before login: the XOB licence banner, "Have you played CAVE-PLUS before?" with the aged caver's advice, the animated cave entrance with its tune, and the scrolling credits.
+
+# 1.1.0 (2026-01-27)
+
+* New: Admin dashboard at `/admin` to watch players, objects and creatures live, change the lights, portcullis, activity level and staff charges, and kick players.
+* New: Interactive dungeon map at `/map` showing where players are, switchable with `map_available` in `config.json`.
+* New: `SETSCORE` admin command; admins can also ZAP without the Staff of Merlin and teleport to magic objects and treasure.
+* New: Version number on the login screen.
+
+# 1.0.0 (2026-01-26)
+
+First release.  A browser recreation of Cave Plus with real-time multiplayer
+over WebSockets: all 157 rooms with their teletext colours and original MODE 7
+graphics, the 21 creatures and their AI, objects and treasure, combat, ranks,
+wizard commands, saved players with passwords, disk sounds and delays, the
+GOING screen, and reconnection after a dropped connection.
