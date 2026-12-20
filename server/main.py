@@ -724,7 +724,18 @@ async def forced(target: Player, by: str, command: str):
 
 
 async def handle_command(player: Player, data: dict):
-    """A line (or for FNG, a key) from a caver's keyboard"""
+    """
+    A line (or for FNG, a key) from a caver's keyboard, then "prompt": the
+    browser shows the prompt again only now, after the room (970 PROCK
+    comes before 980 PROCS)
+    """
+    await run_command(player, data)
+    if player.name in game_state.players and not getattr(player, "is_quitting", False) \
+            and not getattr(player, "holding_rope", False):             # 3730: no prompt till RETURN
+        await send_to_player(player, {"type": "prompt"})
+
+
+async def run_command(player: Player, data: dict):
     command = data.get("command", "").strip()
 
     # FNJ (4270): one key, M for Magic, anything else (RETURN too) Strength

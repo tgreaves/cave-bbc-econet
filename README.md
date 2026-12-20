@@ -177,7 +177,7 @@ CAVE's END, which left you at BASIC's prompt with your caver still in the cave, 
 ## Departures from CAVE
 
 Everything else follows CAVE's BASIC; these differ on purpose:
-- Escape skips the loading sequence; two lines under the login header credit this version
+- Escape skips the loading sequence (a prompt under the screen says so, and a tap on it does the same); two lines under the login header credit this version
 - A new name may have 7 letters at most, but cavers saved with longer names can still log in
 - The server checks the whole password (CAVE compared the first four letters)
 - END, which dropped you to BASIC leaving your caver behind, is left out

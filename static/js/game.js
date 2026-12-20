@@ -90,7 +90,8 @@ class CaveGame {
                 logIn: (name, password) => this.logIn(name, password),
             };
             try {
-                outcome = await window.CaveIntro.play(canvas, { licensee, soundEnabled: () => this.soundEnabled, session });
+                outcome = await window.CaveIntro.play(canvas, { licensee, soundEnabled: () => this.soundEnabled, session,
+                                                                skipHint: document.getElementById('skip-hint') });
             } catch (e) {
                 console.error('Loading sequence failed:', e);
             }
@@ -280,6 +281,7 @@ class CaveGame {
                     type: 'command',
                     command: e.key === 'Enter' ? '' : e.key.toUpperCase()
                 }));
+                this.awaitPrompt();
                 // Clear single key mode
                 this.singleKeyMode = false;
                 // Show prompt again
@@ -535,6 +537,11 @@ class CaveGame {
                 this.statusMessagesElement.textContent = '';
                 break;
             
+            case 'prompt':
+                // The command is done: its output is on the screen, the prompt follows
+                this.promptReady();
+                break;
+
             case 'disable_input':
                 // Disable command input (used during QUIT/death sequence)
                 this.commandInput.disabled = true;
@@ -929,6 +936,7 @@ class CaveGame {
                 this.ws.send(JSON.stringify({
                     command: 'RELEASE'
                 }));
+                this.awaitPrompt();
             }
             
             // Clear input
@@ -945,6 +953,7 @@ class CaveGame {
             this.promptElement.textContent = this.normalPrompt || '*';
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
                 this.ws.send(JSON.stringify({ command: text }));
+                this.awaitPrompt();
             }
             this.commandInput.value = '';
             this.commandDisplay.textContent = '';
@@ -954,7 +963,10 @@ class CaveGame {
         if (!command) {
             // 1920 IFA$=CHR$13PRINT:GOTO2050: the line is left, a new prompt comes
             this.addMessage(this.promptElement.textContent, 'normal');
-            if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ command: '' }));
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.ws.send(JSON.stringify({ command: '' }));
+                this.awaitPrompt();
+            }
             return;
         }
         console.log('Sending command:', command); // Debug log
@@ -967,11 +979,12 @@ class CaveGame {
         const promptChar = this.promptElement.textContent;
         this.addMessage(`${promptChar}${command}`, 'normal');
         
-        // Send to server
+        // Send to server; the prompt comes back after the command's output
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify({
                 command: command
             }));
+            this.awaitPrompt();
         }
         
         // Clear input and display
@@ -1080,6 +1093,21 @@ class CaveGame {
         const t = this.audioContext.currentTime;
         osc.start(t);
         osc.stop(t + duration / 20);
+    }
+
+    // RETURN pressed: the prompt goes until the server has answered, so the
+    // room (after PROCK's delay) comes first, then "*". What's typed
+    // meanwhile is kept, as the BBC's keyboard buffer kept it
+    awaitPrompt() {
+        this.messageLog.classList.add('busy');
+        clearTimeout(this.promptTimer);
+        this.promptTimer = setTimeout(() => this.promptReady(), 10000);   // never left without one
+    }
+
+    promptReady() {
+        clearTimeout(this.promptTimer);
+        this.messageLog.classList.remove('busy');
+        this.messageLog.scrollTop = this.messageLog.scrollHeight;
     }
 
     // V, sobering as the server's FNG does (1460: 0.001 a pass, 11.2 passes a second)

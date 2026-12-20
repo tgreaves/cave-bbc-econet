@@ -1,6 +1,6 @@
 # 1.2.0 (in progress)
 
-* New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape skips it).
+* New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape, or the prompt under the screen, skips it).
 * New: CAVE's own login screen, with its colours, messages and name rules (7 letters at most for new names, no object or creature names).
 * Fixed: The GOING screen is the original's, colours and BASIC prompt included.
 * Fixed: Commands are CAVE's words, tried in CAVE's order, typed under its rules (letters and one space, CTRL-U), with its messages.
@@ -25,6 +25,7 @@
 * Fixed: New cavers start in one of the first three rooms; a Wizard's ALIAS is saved.
 * Fixed: DEPOSIT, BITE, SHOOT, CHARGE, INVENT, DRINK and fighting someone not there give CAVE's results.
 * Fixed: Holding the rope, only RETURN does anything; an empty RETURN gives a new prompt; the side arrows ring the bell.
+* Fixed: The prompt comes back after a command's output, so a new room appears before it.
 * Fixed: USERS and a Wizard's LOOK show the stamina a caver last published, as CAVE did.
 
 # 1.1.0 (2026-01-27)

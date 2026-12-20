@@ -1398,7 +1398,7 @@
      * disabled Escape). Resolves 'game', 'quit' or 'bye' (logged off with
      * the entrance blocked, after a key).
      */
-    async function play(canvas, { base = '/static/intro/', licensee, soundEnabled = () => true, session } = {}) {
+    async function play(canvas, { base = '/static/intro/', licensee, soundEnabled = () => true, session, skipHint } = {}) {
         const P = await fetchFiles(base);
         const clock = new Clock();
         let audio = new AudioOutput(clock, soundEnabled);
@@ -1423,9 +1423,17 @@
         const onClick = () => audio.wake();
         document.addEventListener('keydown', onKey, true);
         canvas.addEventListener('click', onClick);
+        // Not in the original: a reminder that Escape skips, which a tap does too
+        const skip = () => { audio.wake(); if (!loggingIn) clock.aborted = true; };
+        if (skipHint) {
+            skipHint.addEventListener('click', skip);
+            skipHint.classList.add('visible');
+        }
         try {
             try {
                 if (await runSequence(beeb, sound, P, { licensee }) === 'bye') {
+                    loggingIn = true;                      // logged off: nothing left to skip
+                    if (skipHint) skipHint.classList.remove('visible');
                     clock.flushKeys();                     // a key starts again
                     await clock.get();
                     return 'bye';
@@ -1445,11 +1453,16 @@
                 beeb.setMode(7);
             }
             loggingIn = true;
+            if (skipHint) skipHint.classList.remove('visible');
             return await caveLogin(beeb, sound, P, session);
         } finally {
             audio.close(2000);   // let CAVE's notes finish
             document.removeEventListener('keydown', onKey, true);
             canvas.removeEventListener('click', onClick);
+            if (skipHint) {
+                skipHint.removeEventListener('click', skip);
+                skipHint.classList.remove('visible');
+            }
             display.stop();
         }
     }

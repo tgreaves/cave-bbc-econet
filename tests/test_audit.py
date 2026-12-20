@@ -247,3 +247,10 @@ async def test_a_dead_creature_cant_be_taken(cave):
     bob = cave.join("BOB", room=20)
     await bob.do("get bat")
     assert bob.lines()[-1] == "The Bat is getting annoyed" and "Bat" not in bob.player.inventory
+
+
+async def test_the_prompt_comes_after_the_room(cave):
+    bob = cave.join("BOB", room=2)
+    await bob.do("east")
+    kinds = [m["type"] for m in bob.sent]
+    assert kinds[-1] == "prompt" and kinds.index("room") < kinds.index("prompt")   # 970 PROCK, then 980 PROCS
