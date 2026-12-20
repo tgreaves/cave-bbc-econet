@@ -174,6 +174,18 @@ CAVE's END, which left you at BASIC's prompt with your caver still in the cave, 
 
 ---
 
+## Departures from CAVE
+
+Everything else follows CAVE's BASIC; these differ on purpose:
+- Escape skips the loading sequence; two lines under the login header credit this version
+- A new name may have 7 letters at most, but cavers saved with longer names can still log in
+- The server checks the whole password (CAVE compared the first four letters)
+- END, which dropped you to BASIC leaving your caver behind, is left out
+- ROOM and SETSCORE, for admins, and an admin's ZAP without the Staff and TELEPORT to anything
+- The cave keeps its state while nobody is in it (CAVE started it again for a caver logging in alone)
+- A caver who loses the connection has 5 minutes to come back
+- The up and down arrows bring back earlier commands
+
 ## Server Administration
 
 ### Configuration File (`config.json`)

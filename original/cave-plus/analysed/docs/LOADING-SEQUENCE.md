@@ -81,3 +81,4 @@ It was checked against the original programs running in [jsbeeb](https://github.
 - The 7-letter limit is for new names only, so cavers saved with longer names can still log in.
 - CAVE compared only the first four letters of a password, and ignored case and anything that wasn't a letter. The server compares the whole password.
 - The server's own refusals, such as a caver who is in CAVE already, are printed in CAVE's style, followed by "Press SPACE BAR to continue".
+- Logging in alone doesn't start the cave again: CAVE's line 700 reloaded OBJINIT then, but this version keeps the cave's state while nobody is in it.
