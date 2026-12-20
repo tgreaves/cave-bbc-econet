@@ -529,6 +529,13 @@ class CaveGame {
                 this.messageLog.scrollTop = this.messageLog.scrollHeight;
                 break;
             
+            case 'clear_screen':
+                // VDU26,12: the whole screen cleared
+                while (this.messageLog.childNodes.length > 3) this.messageLog.removeChild(this.messageLog.firstChild);
+                this.statusMessages = [];
+                this.statusMessagesElement.textContent = '';
+                break;
+            
             case 'disable_input':
                 // Disable command input (used during QUIT/death sequence)
                 this.commandInput.disabled = true;

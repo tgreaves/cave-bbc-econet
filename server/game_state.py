@@ -7,7 +7,7 @@ import random
 import re
 from typing import Dict, List, Optional
 from player import Player
-from creature import Creature, CREATURE_DATA, INITIAL_CREATURE_PLACEMENT
+from creature import Creature
 import cave_data
 
 def convert_color_markup_to_html(text: str) -> str:
@@ -163,48 +163,35 @@ class GameState:
             32, 37, 49, 50, 51, 55, 60, 99, 141, 148, 150
         }
         
-        # Fixed object placement (objects 1-15 from OBJINIT - corrected mapping)
-        # The decoder was off by one starting at object 5 (Bow)
-        fixed_placement = {
-            32: ["Vodka"],           # Object 1
-            5: ["Stick", "Poison"],  # Objects 2, 3
-            30: ["Dagger"],          # Object 4
-            11: ["Bow"],             # Object 5 (was incorrectly labeled "Arrow")
-            15: ["Arrow"],           # Object 6 (was incorrectly labeled "Medicine")
-            25: ["Medicine"],        # Object 7 (was incorrectly labeled "Knife")
-            20: ["Knife", "Flamethrower"],  # Objects 8, 9 (was "Flamethrower", "Ruby")
-            37: ["Ruby"],            # Object 10 (was incorrectly labeled "Shield")
-        }
-        
-        for room_id, objects in fixed_placement.items():
-            if room_id not in self.objects:
-                self.objects[room_id] = []
-            self.objects[room_id] = list(objects)  # Replace with fresh copy
-        
-        # Random object placement (objects 11-15 from OBJINIT)
-        # These all start in room 1 and are randomly placed by DEFPROCU
-        # DEFPROCU: REPEATT=RND(b):UNTILT>20ORT<16
-        # This places objects in random rooms excluding wizard's domain (16-20)
-        random_objects = [
-            "Shield",          # Object 11 (was incorrectly labeled "Crystal")
-            "Crystal",         # Object 12 (CAVE's name: the crystal ball)
-            "Staff",           # Object 13 (CAVE's name: the Staff of Merlin)
-            "Amulet",          # Object 14 (was incorrectly labeled "Treasure")
-            "Treasure",        # Object 15 (was incorrectly labeled "Guardian")
-        ]
-        
-        max_room = max(self.rooms.keys())
-        for obj in random_objects:
-            # Find random room excluding wizard's domain (16-20)
-            while True:
-                room = random.randint(1, max_room)
-                if room > 20 or room < 16:
-                    break
-            
-            if room not in self.objects:
-                self.objects[room] = []
-            self.objects[room].append(obj)
-    
+        # OBJINIT's places for objects 1-10; PROCU (1001) scatters 11-15
+        # over rooms 1-70 (RND(b)), but not the Wizard's domain (16-20)
+        for t in range(1, cave_data.Z + 1):
+            name = cave_data.NAMES[t - 1]
+            room = cave_data.INITIAL_PLACES[t - 1][0]
+            if t > cave_data.K:
+                room = self.random_room()
+            self.objects.setdefault(room, []).append(name)
+
+    async def load_objinit(self, players=()):
+        """
+        OSCLI"LO.OBJINIT":PROCU (lines 700 and 2580): all of &A00-&AFF back
+        as it began, so everything carried goes too, and the lights, the
+        Staff's charges and the portcullis are reset with it
+        """
+        for p in players:
+            p.inventory = []
+        await self.load_creatures(clear_existing=True)
+        await self.load_initial_objects(clear_existing=True)
+        self.a02 = 0
+        self.portcullis_up = False
+
+    def random_room(self) -> int:
+        """REPEAT T=RND(b): UNTIL T>20 OR T<16"""
+        while True:
+            room = random.randint(1, cave_data.B_ROOMS)
+            if room > 20 or room < 16:
+                return room
+
     async def load_creatures(self, clear_existing: bool = False):
         """Load and spawn initial creatures"""
         # Clear existing creatures if regenerating
@@ -212,38 +199,17 @@ class GameState:
             self.creatures.clear()
             self.creatures_by_room.clear()
         
-        creature_id_counter = 1000  # Start creature instances at 1000
-        
-        for room_id, creature_list in INITIAL_CREATURE_PLACEMENT.items():
-            if room_id not in self.creatures_by_room:
-                self.creatures_by_room[room_id] = []
-            
-            for obj_id, initial_stamina in creature_list:
-                if obj_id in CREATURE_DATA:
-                    name, properties = CREATURE_DATA[obj_id]
-                    
-                    # Skip creatures with 0 stamina (they're inactive/dead)
-                    # Exception: Dragon should spawn with full health
-                    if initial_stamina == 0 and obj_id != 16:
-                        continue
-                    
-                    # Dragon gets special treatment - spawn with full health
-                    if obj_id == 16:
-                        initial_stamina = 600  # Dragon's max health
-                    
-                    # Create creature instance
-                    creature = Creature(
-                        obj_id=creature_id_counter,
-                        name=name if name else f"Creature {obj_id}",
-                        properties=properties,
-                        room_id=room_id,
-                        initial_stamina=initial_stamina
-                    )
-                    
-                    self.creatures[creature_id_counter] = creature
-                    self.creatures_by_room[room_id].append(creature_id_counter)
-                    creature_id_counter += 1
-    
+        # OBJINIT: every creature, where it is and with the stamina it has.
+        # Those at 0 lie dead where they are (the Bat, in the Armoury)
+        for t in range(cave_data.Z + 1, cave_data.F + 1):
+            room, stamina = cave_data.INITIAL_PLACES[t - 1]
+            creature = Creature(obj_id=1000 + t, name=cave_data.NAMES[t - 1],
+                                properties=cave_data.PROPERTIES[t - 1], room_id=room, initial_stamina=stamina)
+            creature.index = t                                          # A$(t)
+            self.creatures[creature.obj_id] = creature
+            self.creatures_by_room.setdefault(room, []).append(creature.obj_id)
+        self.activity_level = cave_data.INITIAL_ACTIVITY
+
     async def update(self):
         """Update game state (called every tick)"""
         self.tick_count += 1
@@ -423,7 +389,7 @@ class GameState:
                 self.creatures_by_room[creature.room_id].remove(creature.obj_id)
         
         # Pick random room
-        new_room = rand.choice(list(self.rooms.keys()))
+        new_room = rand.randint(1, cave_data.B_ROOMS)   # 2920 PROCO(T,B,RND(b))
         creature.room_id = new_room
         
         # Add to new room

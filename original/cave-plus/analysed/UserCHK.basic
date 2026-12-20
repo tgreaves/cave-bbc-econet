@@ -2,7 +2,7 @@
    20 REM CAVE users.
    30 REM (C)1987 W.Tunstall-Pedoe
    40 
-   45 MODE 7:PRINT'"MODCave User File Management : (C) XOB"''
+   45 MODE 7:PRINT'"{yellow}Cave User File Management : (C) XOB"''
    50 DIM osgbpbblk 12
    60 DIM osdatabuf 29
    70 DIM specuser$(200)

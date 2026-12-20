@@ -285,30 +285,31 @@ class CommandParser:
     def thing_order(self, name: str) -> int:
         return cave_data.NAMES.index(name) if name in cave_data.NAMES else len(cave_data.NAMES)
 
-    def room_text(self, player: Player) -> str:
+    def room_text(self, player: Player, room: int = None, lit: bool = False) -> str:
         """
         PROCK (lines 1010-1190): the description, or "It is too dark to see";
         the portcullis (PROCX); the cavers here, with their stamina for a
         Wizard (PROCL); then the objects and creatures in CAVE's order (PROCN)
         """
         gs = self.game_state
-        room = gs.get_room(player.room_id)
+        where = player.room_id if room is None else room
+        room = gs.get_room(where)
         if not room:
             return ""
-        if not gs.lights_on and not player.has("Crystal"):           # 1060
+        if not lit and not gs.lights_on and not player.has("Crystal"):   # 1060
             return "It is too dark to see"
         lines = [room["description"].rstrip("\n")]
-        if player.room_id in (29, 30):                                 # 1300
+        if where in (29, 30):                                          # 1300
             lines.append("The Portcullis is " + ("UP" if gs.portcullis_up else "DOWN"))
-        for p in gs.get_players_in_room(player.room_id):              # 1330-1360
+        for p in gs.get_players_in_room(where):                       # 1330-1360
             if p.name == player.name:
                 continue
             line = f"{p.display_name} is here"
             if player.rank == "Wizard":
                 line += f" stamina {int(p.stamina)}"
             lines.append(line)
-        things = [(self.thing_order(o), o) for o in gs.get_objects_in_room(player.room_id)]
-        things += [(c.obj_id - 1, c.name) for c in gs.get_creatures_in_room(player.room_id)]
+        things = [(self.thing_order(o), o) for o in gs.get_objects_in_room(where)]
+        things += [(c.index - 1, c.name) for c in gs.get_creatures_in_room(where)]
         for _, name in sorted(things, key=lambda t: t[0]):            # 1380 PROCN
             lines.append(f"{self.article(name)} is here.")
         return "\n".join(lines)
@@ -430,7 +431,7 @@ class CommandParser:
 
     async def help(self, player: Player) -> Dict:
         """HELP (line 2570): everyone, the caller too, hears it"""
-        return {"broadcast_all": f"{player.display_name} is calling for help!", "beeps": 1}
+        return {"broadcast_all": f"{player.display_name} is calling for help!"}
 
     # ------------------------------------------------------------------
     # Fighting: PROCIA (HIT), PROCz (STAB), PROCy (BURN), PROCo (SHOOT),
@@ -461,7 +462,6 @@ class CommandParser:
         gs.creatures_by_room.setdefault(19, []).append(creature.obj_id)
         if creature.name == "Dragon":                                  # 3290: everyone hears
             out["broadcast_all"] = "The Dragon is Slain!!"
-            out["beeps"] = out.get("beeps", 0) + 1
         else:
             out.setdefault("room_note", []).append((dead_in, f"The {creature.name} has passed away"))   # 3310
             out.setdefault("status", []).append(f"The {creature.name} is dead.")
@@ -644,285 +644,79 @@ class CommandParser:
         out["attack"] = {"victim": found.name, "kind": "poison", "damage": 0, "by": player.display_name}
         return out
 
-    async def teleport(self, player: Player, target_name: str) -> Dict:
+    async def teleport(self, player: Player, D: str) -> Dict:
         """
-        Teleport to an object or creature
-        Based on original game logic (PROCw/PROCp - lines 3110-3170)
-        Success depends on player rank, level (score), and Ruby possession
-        
-        Restrictions (in order):
-        3135: IFINSTR(Hh$,D$)<>0PRINT"A magical force prevents this." (MODIFIED: Wizards can teleport to magic items)
-        3136: IFD$="Treasure"PRINT"Not allowed !!"
-        3140: IF?T=0PRINT"That object is being carried by a CAVER"
-        3150: IFG=FALSEAND?T>15AND?T<21PRINT"That is in the WIZARD's domain"
+        TELEPORT (PROCw, 3110): to an object or a creature. Not in CAVE: an
+        admin may go to the magic objects and the Treasure
         """
-        if not target_name:
-            return {"message": "Teleport to what?"}
-        
-        target_name_lower = target_name.lower()
-        
-        # Search for object in rooms
-        target_room = None
-        target_object = None
-        
-        # Check all rooms for the object
-        for room_id, room in self.game_state.rooms.items():
-            objects = self.game_state.objects.get(room_id, [])
-            for obj in objects:
-                if target_name_lower in obj.lower():
-                    target_room = room_id
-                    target_object = obj
-                    break
-            if target_room:
-                break
-        
-        # Check creatures
-        if not target_room:
-            for creature in self.game_state.creatures.values():
-                if target_name_lower in creature.name.lower() and not creature.is_dead:
-                    target_room = creature.room_id
-                    target_object = creature.name
-                    break
-        
-        if not target_room:
-            return {"message": "Known OBJECTS & CREATURES only!"}
-        
-        # Check if player is an admin
-        admins = self.config.get("admins", [])
-        is_admin = player.name in admins
-        
-        # Line 3135: Check if trying to teleport to a magic item
-        # IFINSTR(Hh$,D$)<>0PRINT"A magical force prevents this.":VDU7:ENDPROC
-        # MODIFICATION: Non-admin wizards CANNOT teleport to magical objects
-        # Admin wizards CAN teleport to magical objects
-        if target_object and Player.is_magic_item(target_object):
-            if not is_admin:
-                return {"message": "A magical force prevents this.", "beeps": 1}
-        
-        # Line 3136: Check if trying to teleport to Treasure
-        # IFD$="Treasure"PRINT"Not allowed !!":VDU7:ENDPROC
-        # MODIFICATION: Admins CAN teleport to Treasure
-        if target_object and "treasure" in target_object.lower():
-            if not is_admin:
-                return {"message": "Not allowed !!", "beeps": 1}
-        
-        # Line 3140: Check if object is being carried by another player
-        # IF?T=0PRINT"That object is being carried by a CAVER":ENDPROC
-        for other_player in self.game_state.players.values():
-            if other_player.name != player.name:
-                for item in other_player.inventory:
-                    if target_name_lower in item.lower():
-                        return {"message": "That object is being carried by a CAVER"}
-        
-        # Line 3150: Check if in Wizard's domain (rooms 16-20) and player is not a wizard
-        # IFG=FALSEAND?T>15AND?T<21PRINT"That is in the WIZARD's domain":ENDPROC
-        if player.rank != "Wizard" and 16 <= target_room <= 20:
-            return {"message": "That is in the WIZARD's domain"}
-        
-        # Calculate success chance (Line 3160)
-        # IFG=FALSEANDRND(50/z)>1-4*((A*&100)=!&A28)PRINT"Nothing happens":ENDPROC
-        # &A28 = &A00 + 10*4 = Object 10 (Ruby)
-        # BBC BASIC TRUE = -1, so: 1-4*TRUE = 1-4*(-1) = 1+4 = 5
-        # Wizards always succeed
-        if player.rank == "Wizard":
-            success = True
+        gs = self.game_state
+        if D not in cave_data.NAMES:
+            return {"message": "Known OBJECTS & CCMS only!"}
+        admin = self.is_admin(player)
+        if D in "CrystalAmuletStaffShieldGuardian" and not admin:      # 3135 INSTR(Hh$,D$)
+            return {"message": "A magical force prevents this.", "beeps": 1}
+        if D == "Treasure" and not admin:
+            return {"message": "Not allowed !!", "beeps": 1}
+        index = cave_data.NAMES.index(D) + 1                            # the first of that name, as CAVE's loop finds
+        creature = next((c for c in gs.creatures.values() if c.index == index), None)
+        if creature:
+            room = creature.room_id
         else:
-            # Determine player level (1 or 2 based on score)
-            # Line 870: IFH>=500ANDNOTG z=2 (Master Caver only)
-            if player.rank == "Master Caver":
-                player_level = 2
-            else:
-                player_level = 1
-            
-            # Check if player has Ruby (improves TELEPORT success)
-            # Line 3160: (A*&100)=!&A28 checks if Ruby (object 10 at &A28) is carried
-            has_ruby = any("ruby" in item.lower() for item in player.inventory)
-            
-            # Formula checks for FAILURE: if roll > threshold, print "Nothing happens"
-            # So SUCCESS when: roll <= threshold
-            import random
-            roll = random.randint(1, 50 // player_level)
-            threshold = 5 if has_ruby else 1  # 1-4*(-1)=5 with Ruby, 1-4*0=1 without
-            
-            # If roll > threshold, it FAILS
-            if roll > threshold:
-                success = False
-            else:
-                success = True
-        
-        if not success:
+            room = next((r for r, objs in gs.objects.items() if D in objs), 0)
+        if room == 0:                                                   # 3140: carried
+            return {"message": "That object is being carried by a CAVER"}
+        G = player.rank == "Wizard"
+        if not G and 15 < room < 21:
+            return {"message": "That is in the WIZARD's domain"}
+        if not G and random.randint(1, 50 // self.z(player)) > 1 + (4 if player.has("Ruby") else 0):   # 3160
             return {"message": "Nothing happens"}
-        
-        # Teleport successful!
-        old_room = player.room_id
-        player.room_id = target_room
-        
-        return {
-            "message": "You concentrate... and suddenly find yourself elsewhere!",
-            "room_changed": True,
-            "teleport": True,
-            "old_room": old_room
-        }
-    
-    async def summon(self, player: Player, target_name: str) -> Dict:
+        return self.vanish_to(player, room)                             # 3170 PROCY(?T)
+
+    async def summon(self, player: Player, args: str) -> Dict:
         """
-        Summon an object or creature to player's location
-        Based on PROCZ from original game (line 2100)
-        Wizards always succeed, others have chance based on level and Amulet
+        SUMMON (PROCZ, 2100): a creature, or a caver, to you. The Ruby helps;
+        an Amulet on the caver blocks it (FNI)
         """
-        import random
-        
-        if not target_name:
-            return {"message": "Summon what?"}
-        
-        target_name_lower = target_name.lower()
-        is_wizard = (player.rank == "Wizard")
-        
-        # Check if player has the Amulet (increases success chance)
-        has_amulet = any("amulet" in item.lower() for item in player.inventory)
-        
-        # Find the target (creature or object)
-        target_creature = None
-        target_object = None
-        target_player = None
-        target_room = None
-        
-        # Search for creatures first
-        for creature in self.game_state.creatures.values():
-            if target_name_lower in creature.name.lower() and not creature.is_dead:
-                target_creature = creature
-                target_room = creature.room_id
-                break
-        
-        # If not a creature, search for objects
-        if not target_creature:
-            for room_id, objects in self.game_state.objects.items():
-                for obj in objects:
-                    if target_name_lower in obj.lower():
-                        target_object = obj
-                        target_room = room_id
-                        break
-                if target_object:
-                    break
-        
-        # If not object or creature, search for players (line 4450: FND searches players)
-        if not target_creature and not target_object:
-            target_player = self.game_state.get_player(target_name)
-            if target_player and target_player.name != player.name:
-                target_room = target_player.room_id
-        
-        # Check if target exists
-        if not target_creature and not target_object and not target_player:
-            return {"message": f"Sorry...wasted effort...{target_name} is not in CAVE"}
-        
-        # Non-wizards have a chance to fail
-        if not is_wizard:
-            # Calculate success chance: RND(20/z) > 1-3*(has_amulet)
-            # z = player level (1 or 2), assume 1 for now
-            player_level = 2 if player.score >= 500 else 1
-            success_threshold = 1 - (3 if has_amulet else 0)
-            
-            if random.random() * (20 / player_level) > success_threshold:
-                return {"message": "Nothing Happens"}
-        
-        # Summon creature
-        if target_creature:
-            # Don't summon from mortuary (room 19)
-            if target_creature.room_id == 19:
-                return {"message": "Nothing Happens"}
-            
-            # Move creature to player's room
-            old_room = target_creature.room_id
-            await self.game_state.move_creature(target_creature, player.room_id)
-            
-            # BBC Micro format: "The [creature] is here." in status area
-            return {
-                "message": f"The {target_creature.name} is here.",
-                "combat": True,  # Send to status area
-                "summoned": True
-            }
-        
-        # Summon object
-        if target_object:
-            # Remove from old room
-            if target_room in self.game_state.objects:
-                if target_object in self.game_state.objects[target_room]:
-                    self.game_state.objects[target_room].remove(target_object)
-            
-            # Add to player's room
-            if player.room_id not in self.game_state.objects:
-                self.game_state.objects[player.room_id] = []
-            self.game_state.objects[player.room_id].append(target_object)
-            
-            return {
-                "message": f"The {target_object} appears!",
-                "summoned": True
-            }
-        
-        # Summon player (line 2170: PROCC(8,?(T+8),CHR$B) - event 8 = teleport)
-        if target_player:
-            old_room = target_player.room_id
-            # DON'T change room here - let main.py handle it after broadcasting messages
-            
-            return {
-                "message": f"{target_player.display_name} has been summoned!",
-                "summon_player": target_player.name,
-                "summon_old_room": old_room,
-                "summon_to_room": player.room_id,
-                "summoned": True
-            }
-    
-    async def deploy(self, player: Player, target_name: str) -> Dict:
-        """
-        Deploy (resurrect) a creature from the mortuary
-        Based on PROCb from original game (line 3190)
-        Wizard-only command
-        """
-        import random
-        
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can deploy creatures!"}
-        
-        if not target_name:
+        D, kind, found, out = self.fight(player, "SUMMONing", args)
+        gs = self.game_state
+        if player.rank != "Wizard" and self.rnd(20 / self.z(player)) > 1 + (3 if player.has("Ruby") else 0):
+            self.say_line(out, "Nothing Happens")                       # 2130
+            return out
+        if kind == 'creature':
+            if found.room_id != 19:                                     # 2140 PROCO(T,?T,B)
+                old = found.room_id
+                await gs.move_creature(found, player.room_id)
+                out["creature_moved"] = {"name": found.name, "old_room": old, "new_room": player.room_id}
+                out.setdefault("status", []).append(f"The {found.name} is here.")
+            return out
+        if kind is None:                                                # 2160
+            self.say_line(out, f"Sorry...wasted effort...{D} is not\nin CAVE")
+            return out
+        if found.has("Amulet"):                                         # 2165 FNI
+            self.say_line(out, "Your magical powers are blocked !!!", 1)
+            return out
+        out["summon_player"] = found.name                               # 2170 PROCC(8,...,CHR$B): PROCY at their end
+        out["summon_to_room"] = player.room_id
+        out["summon_old_room"] = found.room_id
+        return out
+
+    async def deploy(self, player: Player, args: str) -> Dict:
+        """DEPLOY (PROCb, 3190): a creature back from the mortuary, stronger than new"""
+        if not args:
             return {"message": "DEPLOY What?"}
-        
-        target_name_lower = target_name.lower()
-        
-        # Search for creature in mortuary (room 19)
-        mortuary_creatures = self.game_state.get_creatures_in_room(19)
-        
-        target_creature = None
-        for creature in mortuary_creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
+        gs = self.game_state
+        dead = [c for c in gs.get_creatures_in_room(19) if c.name == args]   # FND as if in room 19
+        kind, found = ('creature', dead[0]) if dead else self.find(player, args)
+        if kind != 'creature':
+            return found if kind is None else {"message": ""}
+        if found.room_id != 19:
             return {"message": "CCM must be in mortuary"}
-        
-        # Resurrect creature with random health (50-100% of max)
-        new_health = target_creature.max_stamina + random.randint(0, target_creature.max_stamina // 2)
-        target_creature.stamina = new_health
-        target_creature.is_dead = False
-        target_creature.is_aggressive = False
-        target_creature.target_player = None
-        
-        # Move from mortuary to player's room
-        if 19 in self.game_state.creatures_by_room:
-            if target_creature.obj_id in self.game_state.creatures_by_room[19]:
-                self.game_state.creatures_by_room[19].remove(target_creature.obj_id)
-        
-        target_creature.room_id = player.room_id
-        if player.room_id not in self.game_state.creatures_by_room:
-            self.game_state.creatures_by_room[player.room_id] = []
-        self.game_state.creatures_by_room[player.room_id].append(target_creature.obj_id)
-        
-        return {
-            "message": "Deployed.",
-            "deployed": True
-        }
-    
+        hi = found.max_stamina                                          # 3220 !T=B+&100*(HI+RND(HI/2))
+        found.stamina = int(hi + self.rnd(hi / 2))
+        found.is_dead = False
+        await gs.move_creature(found, player.room_id)
+        return {"message": "Deployed."}
+
     async def regen(self, player: Player) -> Dict:
         """
         Regenerate all objects and creatures to initial state
@@ -931,20 +725,7 @@ class CommandParser:
         Original: IFC$="REGEN"AND G OSCLI"LO.OBJINIT":PROCU:ENDPROC
         No message is shown in the original
         """
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can regenerate!"}
-        
-        # Clear all player inventories to prevent object duplication
-        for p in self.game_state.players.values():
-            p.inventory = []
-        
-        # Reload creatures (this will reset all creatures to initial positions)
-        await self.game_state.load_creatures(clear_existing=True)
-        
-        # Reload objects (reset to initial positions, clearing existing)
-        await self.game_state.load_initial_objects(clear_existing=True)
-        
+        await self.game_state.load_objinit(self.game_state.players.values())
         # No message in original - just silently regenerates
         return {
             "message": "",
@@ -969,26 +750,24 @@ class CommandParser:
         gs.a02 |= 10                                                    # 5035: five charges
         return {"message": "The Staff of Merlin glows in your hand."}
 
+    def vanish_to(self, player: Player, room: int) -> Dict:
+        """
+        PROCY (1770): off you go to the room; main.py tells both rooms
+        (C$/F$) and shows you the new one (PROCK)
+        """
+        old = player.room_id
+        player.room_id = room
+        return {"message": "\nYou vanish " + random.choice(["", "in a puff of smoke"]), "beeps": 2,
+                "room_changed": True, "teleport": True, "old_room": old}
+
+    def z(self, player: Player) -> int:
+        """z: 2 for a Master Caver (line 870), else 1"""
+        return 2 if player.rank == "Master Caver" else 1
+
     async def wiz(self, player: Player) -> Dict:
-        """
-        Wizard command to teleport to room 16 (Wizard's domain)
-        Based on line 2610 from original game
-        """
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can use this command!"}
-        
-        # Teleport to room 16
-        old_room = player.room_id
-        player.room_id = 16
-        
-        return {
-            "message": "You vanish in a puff of smoke!",
-            "room_changed": True,
-            "teleport": True,
-            "old_room": old_room
-        }
-    
+        """WIZ (2610): PROCY(16), the Wizard's domain"""
+        return self.vanish_to(player, 16)
+
     async def room(self, player: Player, room_number: str) -> Dict:
         """
         Admin command (config.json "admins"): go to a room by its number.
@@ -1030,48 +809,26 @@ class CommandParser:
             "broadcast_raw": True  # Flag to use raw broadcast without adding "says:"
         }
     
-    async def drink(self, player: Player, item_name: str) -> Dict:
-        """
-        Drink vodka, poison, or medicine
-        Based on PROCn (lines 5300-5370)
-        """
-        if not item_name:
-            return {"message": "Drink what?", "beeps": 1}
-        
-        item_name_lower = item_name.lower()
-        
-        # Check if player has the item
-        found_item = None
-        for item in player.inventory:
-            if item_name_lower in item.lower():
-                found_item = item
-                break
-        
-        if not found_item:
-            return {"message": f"You do not have the {item_name}", "beeps": 1}
-        
-        # Determine what was drunk
-        item_lower = found_item.lower()
-        
-        if "vodka" in item_lower:
-            result = player.drink_vodka()
-            print(f"Player {player.name} drank vodka. Vodka level now: {player.vodka_level}")
-            # Vodka stays in inventory (original behavior - not consumed)
-            return result
-        
-        elif "poison" in item_lower:
-            result = player.drink_poison()
-            # Poison stays in inventory (original behavior - not consumed)
-            return result
-        
-        elif "medicine" in item_lower:
-            result = player.drink_medicine()
-            # Medicine stays in inventory (original behavior - not consumed)
-            return result
-        
-        else:
-            return {"message": f"You can't drink the {found_item}!", "beeps": 1}
-    
+    async def drink(self, player: Player, D: str) -> Dict:
+        """DRINK (PROCn, 5300): Vodka (a point, and stamina, to a limit), Poison, Medicine"""
+        if D == "Vodka" and player.has("Vodka"):
+            player.vodka_level += 1                                     # 5300 V=V+1:?&A01=1:D=D+5+RND(2)
+            player.heal(5 + random.randint(1, 2))
+            if player.vodka_level > 5:                                  # 5320
+                player.vodka_level -= 1
+                player.take_damage(7)
+                return {"message": "WWhat!! MORE Vodka?", "beeps": 1, "vodka_level": True}
+            return {"credit": 1, "vodka_level": True}
+        if D == "Poison" and player.has("Poison"):                      # 5340
+            player.poisoned = True
+            return {"message": "It tastes terrible!", "beeps": 1, "poisoned": True}
+        if D == "Medicine" and player.poisoned and player.has("Medicine"):
+            player.poisoned = False                                     # 5350
+            return {"message": "You are cured", "cured": True}
+        if D == "Medicine" and player.has("Medicine"):
+            return {"message": "YUCK!"}                                 # 5360
+        return {"message": f"You do not have the {D}", "beeps": 1}      # 5370
+
     async def examine(self, player: Player, item_name: str) -> Dict:
         """
         Examine an object
@@ -1080,47 +837,18 @@ class CommandParser:
         """
         return {"message": "You see nothing special"}
     
-    async def pull(self, player: Player, item_name: str) -> Dict:
-        """
-        Pull rope to raise portcullis (rooms 29-30)
-        BBC Micro lines 3700-3770 (PROCu):
-        - Line 3700: IFB<>29 AND B<>30PRINT"What Rope?":ENDPROC
-        - Line 3720: IF?&A03=1PRINT"But the Rope is already pulled":ENDPROC
-        - Line 3730: ?&A03=1 (raise portcullis)
-        - Line 3730: PRINT"You pull the rope and the Portcullis goes up!!"
-        - Line 3730: PRINT'"Press <RETURN> to let go"
-        - Line 3730: PROCD(1,29,"The portcullis goes UP")
-        - Line 3730: PROCD(1,30,"The portcullis goes UP")
-        - Line 3730: REPEATUNTILFNG=CHR$13 (wait for RETURN)
-        - Line 3730: ?&A03=0 (lower portcullis)
-        - Line 3770: PRINT"The portcullis falls as you let go of the rope"
-        - Line 3770: PROCD(1,29,"The portcullis FALLS")
-        - Line 3770: PROCD(1,30,"The portcullis FALLS")
-        
-        Note: In web version, we'll auto-release after a short time instead of waiting for RETURN
-        """
-        # Check if in rooms 29 or 30
-        if player.room_id not in [29, 30]:
+    async def pull(self, player: Player, D: str) -> Dict:
+        """PULL Rope (PROCu, 3700), in rooms 29 and 30; RETURN lets go"""
+        gs = self.game_state
+        if player.room_id not in (29, 30):
             return {"message": "What Rope?"}
-        
-        # Check if target is "Rope"
-        if not item_name or "rope" not in item_name.lower():
-            return {"message": "Pull what?"}
-        
-        # Check if already pulled
-        if self.game_state.portcullis_up:
+        if gs.portcullis_up:
             return {"message": "But the Rope is already pulled"}
-        
-        # Raise portcullis
-        self.game_state.portcullis_up = True
-        
-        return {
-            "message": "You pull the rope and the Portcullis goes up!!\n\nPress <RETURN> to let go",
-            "portcullis_raised": True,
-            "holding_rope": True,  # Special flag to tell client to wait for RETURN
-            "beeps": 1
-        }
-    
+        gs.portcullis_up = True
+        player.holding_rope = True
+        return {"message": "You pull the rope and the Portcullis    goes up!!\nPress <RETURN> to let go",
+                "portcullis_raised": True, "holding_rope": True}
+
     async def release(self, player: Player) -> Dict:
         """
         Release rope (lower portcullis)
@@ -1136,9 +864,10 @@ class CommandParser:
         
         # Lower portcullis
         self.game_state.portcullis_up = False
+        player.holding_rope = False
         
         return {
-            "message": "The portcullis falls as you let go of the rope",
+            "message": "The portcullis falls as you let go of   the rope",
             "portcullis_lowered": True
         }
 
@@ -1264,11 +993,7 @@ class CommandParser:
         
         # Respawn treasure in random room (not in wizard's domain 16-20)
         # Line 3345: REPEATN=RND(b):UNTILN>20ORN<16
-        max_room = max(self.game_state.rooms.keys())
-        while True:
-            new_room = random.randint(1, max_room)
-            if new_room > 20 or new_room < 16:
-                break
+        new_room = self.game_state.random_room()                       # RND(b), b=70
         
         # Add treasure to new room
         if new_room not in self.game_state.objects:
@@ -1301,113 +1026,32 @@ class CommandParser:
         player.pending_input = answer
         return done("Enter Message", input="text", max=39 if D == "All" else 30)
 
-    async def annoy(self, player: Player, target_name: str) -> Dict:
-        """
-        Annoy a creature (makes it aggressive) or player (sends message)
-        Based on DEFPROCm (lines 3590-3640)
-        
-        Original logic:
-        3590: PROCG("ANNOY"):IFT=&A00ENDPROC
-        3620: IFT>&A00AND?T=BPROCJ(T,"A"):ENDPROC  : REM Set aggressive
-        3630: IFT>&A00OR?(T+9)<>BPRINT"But ";D$;" isn't here!!":VDU7:ENDPROC
-        3640: PROCC(1,?(T+8),E$+" is ANNOYing you!")  : REM Tell other player
-        """
-        if not target_name:
-            return {"message": "ANNOY what?"}
-        
-        target_name_lower = target_name.lower()
-        
-        # Check for creatures in room first
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                # Found creature - make it aggressive
-                if creature.is_dead:
-                    return {"message": f"The {creature.name} is dead."}
-                
-                # Line 3620: PROCJ(T,"A") - make aggressive
-                creature.make_aggressive()
-                creature.target_player = player.name
-                
-                return {
-                    "message": f"The {creature.name} is now aggressive!",
-                    "annoyed_creature": True
-                }
-        
-        # Check for players in room
-        target_player = None
-        for p in self.game_state.players.values():
-            if p.name != player.name and p.room_id == player.room_id:
-                if target_name_lower in p.name.lower():
-                    target_player = p
-                    break
-        
-        if target_player:
-            # Line 3640: PROCC(1,?(T+8),E$+" is ANNOYing you!")
-            # Send message to player (appears in status area)
-            return {
-                "message": f"You annoy {target_player.display_name}",
-                "annoy_player": target_player.name,
-                "annoy_message": f"{player.display_name} is ANNOYing you!"
-            }
-        
-        # Not found
-        return {"message": f"But {target_name} isn't here!!", "beeps": 1}
-    
-    async def pacify(self, player: Player, target_name: str) -> Dict:
-        """
-        Pacify a creature (makes it passive) - opposite of ANNOY
-        Based on DEFPROCc (lines 3650-3690)
-        
-        Original logic:
-        3650: PROCG("PACIFY"):IFT=&A00ENDPROC (print "PACIFY", check if target exists)
-        3680: IFT<&A00PRINT"SORRY- You'll have to talk/TELL ";D$;" out of it":ENDPROC (error if player)
-        3690: PROCJ(T,"B"):ENDPROC (set creature to passive behavior)
-        
-        Wizard-only command
-        """
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can pacify creatures!"}
-        
-        if not target_name:
-            return {"message": "PACIFY what?"}
-        
-        target_name_lower = target_name.lower()
-        
-        # Line 3650: PROCG("PACIFY") - print the command
-        # Line 3650: IFT=&A00ENDPROC - check if target exists
-        
-        # Check for players first (line 3680: IFT<&A00)
-        target_player = None
-        for p in self.game_state.players.values():
-            if target_name_lower in p.name.lower():
-                target_player = p
-                break
-        
-        if target_player:
-            # Line 3680: PRINT"SORRY- You'll have to talk/TELL ";D$;" out of it"
-            return {"message": f"SORRY- You'll have to talk/TELL {target_player.name} out of it"}
-        
-        # Check for creatures in room
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        target_creature = None
-        
-        for creature in creatures:
-            if target_name_lower in creature.name.lower():
-                target_creature = creature
-                break
-        
-        if not target_creature:
-            return {"message": f"But {target_name} isn't here!!", "beeps": 1}
-        
-        # Line 3690: PROCJ(T,"B") - set creature to passive (behavior "B")
-        target_creature.is_aggressive = False
-        target_creature.target_player = None
-        
-        # No message in original - just sets the flag
-        return {"message": ""}
-    
+    async def annoy(self, player: Player, args: str) -> Dict:
+        """ANNOY (PROCm, 3590): a creature here turns on you; a caver is told"""
+        D, kind, found, out = self.fight(player, "ANNOY", args)
+        if kind is None:
+            return out
+        if kind == 'creature' and found.room_id == player.room_id:
+            found.make_aggressive()                                     # 3620 PROCJ(T,"A"), silently
+            return out
+        if kind == 'creature' or found.room_id != player.room_id:
+            self.say_line(out, f"But {D} isn't here!!", 1)              # 3630
+            return out
+        out["tell_target"] = found.name                                 # 3640
+        out["tell_message"] = f"{player.display_name} is ANNOYing you!"
+        return out
+
+    async def pacify(self, player: Player, args: str) -> Dict:
+        """PACIFY (PROCc, 3650): a creature anywhere calms down; not a caver"""
+        D, kind, found, out = self.fight(player, "PACIFY", args)
+        if kind is None:
+            return out
+        if kind == 'player':
+            self.say_line(out, f"SORRY- You'll have to talk/TELL {D}\nout of it")
+            return out
+        found.make_passive()                                            # 3690 PROCJ(T,"B")
+        return out
+
     async def lights(self, player: Player, D: str) -> Dict:
         """
         The switch in room 12 (PROC`, line 2950). CAVE compares the whole of
@@ -1461,9 +1105,8 @@ class CommandParser:
             if random.randint(1, 5) != 1:
                 return {"message": "Concentrate!!", "beeps": 1}
         
-        # Line 3040: PROCH (show player list) - we'll skip this for now
-        # Line 3040: Always print this message
-        message = "Beware of the one called ECONET\n"
+        # Line 3040: PROCH, then this
+        message = (await self.who(player))["message"] + "Beware of the one called ECONET\n"
         
         # Find and remove ghost (disconnected) players
         ghost_players = []
@@ -1494,14 +1137,14 @@ class CommandParser:
         message += "You incant the ritual words\n"
         message += "The ghosts are EXORCISEd?\n"
         # Line 3100: Always print this
-        message += "And their objects moved to the Armoury"
+        message += "And their objects moved to the Armoury\n"
+        message += (await self.who(player))["message"]               # 3100 PROCH
         
         # Line 3070: Always broadcast "The ground trembles!!" to all players
         return {
             "message": message,
             "exorcise_success": True,
-            "broadcast_all": "The ground trembles!!",
-            "beeps": 1
+            "broadcast_all": "The ground trembles!!"
         }
     
     async def collapse(self, player: Player) -> Dict:
@@ -1560,263 +1203,64 @@ class CommandParser:
         player.fast_mode = False
         return {"message": ""}  # No message in original
 
-    async def view(self, player: Player, target_name: str) -> Dict:
+    async def view(self, player: Player, args: str) -> Dict:
         """
-        Use Crystal Ball to view remote location
-        BBC Micro lines 6450-6570 (PROCv)
-        
-        Line 6450: IF!(&A00+4*12)<>A*&100PRINT"You stare into your hands.":ENDPROC
-        Line 6470: PRINT"You concentrate, and the crystal ball glows, ";
-        Line 6470: VDU21:N=FND(D$):VDU6
-        Line 6470: IFN>=&A00ANDN<(&A04+Z*4)PRINT"then fades.":ENDPROC
-        Line 6500: IFN<&A00 N=?(N+9)ELSEIFN>=Z*4+&A00 N=?NELSEPRINT"then fades.":ENDPROC
-        Line 6501: Display room description, exits, objects, creatures
+        VIEW (PROCv, 6450): with the Crystal, the room a caver or creature is
+        in, its text only (no picture), lights or no lights
         """
-        # Check if player has Crystal Ball (object 12 at &A30)
-        has_crystal_ball = player.has("Crystal")
-        
-        if not has_crystal_ball:
+        if not player.has("Crystal"):
             return {"message": "You stare into your hands."}
-        
-        if not target_name:
-            return {"message": "View what?"}
-        
-        target_name_lower = target_name.lower()
-        target_room = None
-        target_type = None
-        
-        # Search for target: player, creature, or object
-        # Line 6470: N=FND(D$) - find target
-        
-        # Check for player first
-        target_player = self.game_state.get_player(target_name)
-        if target_player and target_player.name != player.name:
-            target_room = target_player.room_id
-            target_type = "player"
-        
-        # Check for creature
-        if not target_room:
-            for creature in self.game_state.creatures.values():
-                if target_name_lower in creature.name.lower() and not creature.is_dead:
-                    target_room = creature.room_id
-                    target_type = "creature"
-                    break
-        
-        # Check for object (but can't view objects - line 6470)
-        if not target_room:
-            for room_id, objects in self.game_state.objects.items():
-                for obj in objects:
-                    if target_name_lower in obj.lower():
-                        # Line 6470: IFN>=&A00ANDN<(&A04+Z*4)PRINT"then fades.":ENDPROC
-                        return {"message": "You concentrate, and the crystal ball glows, then fades."}
-        
-        # Target not found
-        if not target_room:
-            return {"message": "You concentrate, and the crystal ball glows, then fades."}
-        
-        # Line 6501: Display the remote room
-        room = self.game_state.get_room(target_room)
-        if not room:
-            return {"message": "You concentrate, and the crystal ball glows, then fades."}
-        
-        # Build the immediate message (BBC Micro line 6470: PRINT"You concentrate, and the crystal ball glows, ";)
-        immediate_message = "You concentrate, and the crystal ball glows, "
-        
-        # Build the delayed message (shown after disc sound and graphics)
-        delayed_message = "and you see the following :-\n\n"
-        
-        # Room description
-        delayed_message += room["description"]
-        
-        # Add objects (one per line with A/An)
-        objects = self.game_state.get_objects_in_room(target_room)
-        if objects:
-            delayed_message += "\n"
-            for obj in objects:
-                delayed_message += f"\n{self.add_article(obj)} is here."
-        
-        # Add creatures (one per line with A/An)
-        creatures = self.game_state.get_creatures_in_room(target_room)
-        if creatures:
-            delayed_message += "\n"
-            for creature in creatures:
-                delayed_message += f"\n{self.add_article(creature.name)} is here."
-        
-        # Add players (one per line)
-        other_players = [
-            p for p in self.game_state.get_players_in_room(target_room)
-            if p.name != player.name
-        ]
-        if other_players:
-            delayed_message += "\n"
-            for other_player in other_players:
-                delayed_message += f"\n{other_player.display_name} is here"
-        
-        # Return with immediate message, delayed message, disc sound and graphics
-        # BBC Micro line 6501: OSCLI"LO.R."+STR$(N) - loads room (disc sound)
-        return {
-            "message": immediate_message,  # Sent immediately
-            "view_room": target_room,  # Trigger graphics display for target room
-            "view_message": delayed_message,  # Sent after disc sound and delays
-            "disc_sound": True  # Play disc loading sound
-        }
+        glows = "You concentrate, and the crystal ball   glows, "
+        kind, found = self.find(player, args or "VIEW")                 # VDU21 hides FND's complaint
+        if kind is None:
+            return {"message": glows + "then fades."}
+        room = found.room_id
+        return {"message": glows + "and you see the following :-\n\n",
+                "view_room": room, "view_message": self.room_text(player, room=room, lit=True), "disc_sound": True}
 
-    async def force(self, player: Player, target_name: str) -> Dict:
+    async def force(self, player: Player, args: str) -> Dict:
         """
-        Force another player to execute a command
-        BBC Micro lines 4130-4250 (PROCl)
-        
-        Interactive command with multiple prompts:
-        1. Get target player
-        2. Ask for command to force
-        3. Ask for method (Magic or Strength) - wizards skip this
-        4. Execute force attempt
-        
-        Blocked commands: QUIT, FORCE, TELL, SAY, ACTIVITY, COLLAPSE
+        FORCE (PROCl, 4130): a caver made to do a command. CAVE goes on after
+        "NYI" for a creature and sends the command to whatever station the
+        creature's record happens to hold; here it stops at "NYI"
         """
-        # Check if target is specified
-        if not target_name:
-            return {"message": "Force who?"}
-        
-        target_name_lower = target_name.lower()
-        
-        # Find target (player or creature)
-        target_player = self.game_state.get_player(target_name)
-        target_creature = None
-        
-        # Prevent forcing yourself
-        if target_player and target_player.name == player.name:
-            return {"message": "You can't force yourself!"}
-        
-        # Check for creature
-        if not target_player:
-            creatures = self.game_state.get_creatures_in_room(player.room_id)
-            for creature in creatures:
-                if target_name_lower in creature.name.lower() and not creature.is_dead:
-                    target_creature = creature
-                    break
-        
-        # Line 4160: IFT>&A00PROCg - Force creature (NYI)
-        if target_creature:
-            return {"message": "NYI"}
-        
-        # Target not found
-        if not target_player:
-            return {"message": f"I don't know who that is", "beeps": 1}
-        
+        D, kind, target_player, out = self.fight(player, "FORCE", args)
+        if kind is None:
+            return out
+        if kind == 'creature':
+            self.say_line(out, "NYI")                                    # 4160 PROCg
+            return out
         # Store target and initiate interactive prompting
         player.force_target = target_player.name
+        player.force_name = D
         player.force_state = 'awaiting_command'
         
         # Line 4170: PRINT"Enter command to FORCE"'"!!";
         # ' = newline, '" = empty string + newline, "!!" = print !!, ; = no newline
         return {
-            "message": "Enter command to FORCE\n",
+            "message": "\n".join(filter(None, [out.get("message"), "Enter command to FORCE\n"])),
             "inline_prompt": "!!",  # User types on same line as this
             "force_prompt": True
         }
 
-    async def alias(self, player: Player, new_name: str) -> Dict:
-        """
-        Change wizard's display name (alias/nickname)
-        BBC Micro lines 3880-3940 (PROCx)
-        
-        Line 2470: IFC$="ALIAS"ANDGPROCX - Wizard-only command
-        Line 3880: IFC$=D$PRINT"What new name?" - Prompt if no name given
-        Line 3900: Check if name already in use by objects
-        Line 3902: Check if name already in use by players
-        Line 3920: Check name length (1-7 characters)
-        Line 3940: $A=D$ - Change display name
-        Line 3940: E$=D$ - Update E$ variable
-        
-        NOTE: This does NOT change the login name or save file name!
-        It only changes how the wizard appears to other players.
-        """
-        # Line 2470: Wizard-only check
-        if player.rank != "Wizard":
-            return {"message": "You are not powerful enough"}
-        
-        # Line 3880: Check if name provided
-        if not new_name:
+    async def alias(self, player: Player, args: str) -> Dict:
+        """ALIAS (PROCx, 3880): a Wizard takes a new name"""
+        if not args:
             return {"message": "What new name?", "beeps": 1}
-        
-        # Line 3902: Process name (FNB - uppercase, letters only)
-        new_name = ''.join(c.upper() for c in new_name if c.isalpha())
-        
-        # Line 3920: Check length (1-7 characters)
-        if len(new_name) == 0 or len(new_name) > 7:
-            return {"message": "Incorrect length", "beeps": 1}
-        
-        # Line 3900: Check if name is already in use by objects (F=42 objects)
-        # A$(T) is the object name array
-        object_names = [
-            "VODKA", "POISON", "MEDICINE", "STICK", "SWORD", "FLAMETHROWER",
-            "LAMP", "ROPE", "TREASURE", "CRYSTAL", "RUBY", "SHIELD",
-            "AMULET", "STAFF", "GUARDIAN"  # Plus more objects...
-        ]
-        if new_name.upper() in [obj.upper() for obj in object_names]:
+        if args in cave_data.NAMES:                                     # 3900
             return {"message": "Already known", "beeps": 1}
-        
-        # Line 3902: Check if name already in use by another player (FND function)
-        # Check all players in game
-        for other_player in self.game_state.players.values():
-            if other_player.name != player.name:  # Don't check against self
-                if other_player.display_name.upper() == new_name.upper():
-                    return {"message": "Already known", "beeps": 1}
-        
-        # Line 3940: Change display name
-        old_name = player.display_name
-        player.display_name = new_name
-        
-        # Line 3940: Broadcast change to network
-        # !(A+8)=B*&100+?I:!(A+12)=D:PROCA(A,A+15)
-        # This updates the player record on the network
-        
-        # Line 3940: Confirm change (no broadcast message in original)
-        return {
-            "message": f"Hello {new_name}"
-        }
+        name = cave_data.fnb(args)
+        if any(cave_data.fnb(p.display_name) == name or p.name == name for p in self.game_state.players.values()):
+            return {"message": "Already known", "beeps": 1}             # 3902
+        if not 0 < len(name) <= 7:
+            return {"message": "Incorrect length", "beeps": 1}          # 3920
+        player.display_name = name
+        return {"message": f"Hello {name}"}                             # 3940
 
     async def quit_game(self, player: Player) -> Dict:
-        """
-        Quit and save player data
-        Based on original game QUIT command (lines 2680-2810)
-        
-        Original sequence:
-        2680: IFV>1PRINT"Unable to QUIT while under the influence"
-        2690: IFMPRINT"I need some medical help for the POISON"
-        2700: IFD<6 (too weak to quit)
-        2720: PRINT"Hold on";
-        2740: PRINT".."; (save file) PRINT"."
-        2810: PRINT"Saved." then *GOING
-        """
-        # Check if player is drunk (line 2680)
+        """QUIT (2670-2810): not drunk, not poisoned; main.py does the rest"""
         if player.is_drunk():
-            return {
-                "message": "Unable to QUIT while under the influence",
-                "quit_denied": True,
-                "beeps": 1
-            }
-        
-        # Check if player is poisoned (line 2690)
+            return {"message": "Unable to QUIT while under the influence", "beeps": 1}
         if player.poisoned:
-            return {
-                "message": "I need some medical help for the POISON",
-                "quit_denied": True,
-                "beeps": 1
-            }
-        
-        # Check if stamina is too low (line 2700)
-        if player.stamina < 6:
-            return {
-                "message": "You are too weak to quit safely. Rest first!",
-                "quit_denied": True,
-                "beeps": 1
-            }
-        
-        # Return quit_sequence flag to trigger multi-stage quit process
-        # The server will handle the delayed messages
-        return {
-            "quit_sequence": True,
-            "player": player
-        }
+            return {"message": "I need some medical help for the POISON", "beeps": 1}
+        return {"quit_sequence": True, "weak": player.stamina < 6}      # 2700: too weak counts as killed

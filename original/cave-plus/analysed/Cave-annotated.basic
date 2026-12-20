@@ -57,7 +57,7 @@ REM ----------------------------------------------------------------------------
 REM TITLE SCREEN AND STARTUP
 REM ----------------------------------------------------------------------------
   140 MODE7
-  140 PRINTTAB(14,10);CHR$141;"EORCAVE-PLUS!";TAB(14,11);CHR$141;"EORCAVE-PLUS!"''
+  140 PRINTTAB(14,10);CHR$141;"{green}CAVE-PLUS!";TAB(14,11);CHR$141;"{green}CAVE-PLUS!"''
   140 *FX15
   145 PRINT"Never press BREAK while running CAVE."
   145 PRINT'"Use the QUIT command"
@@ -112,8 +112,8 @@ REM ----------------------------------------------------------------------------
 REM PLAYER LOGIN
 REM ----------------------------------------------------------------------------
   320 CLS
-  320 PRINT"DIVCAVE-PLUSOFF(C)EORXOB 1988DIVVersion 1.00"
-  320 PRINT'"DIVFrom CAVEOFF(C)EORGJL WOTWECP 1985"
+  320 PRINT"{red}CAVE-PLUS{white}(C){green}XOB 1988{red}Version 1.00"
+  320 PRINT'"{red}From CAVE{white}(C){green}GJL WOTWECP 1985"
   
   340 INPUT'"Please enter your name : "E$
   340 E$=FNB(E$)                    : REM Convert to uppercase
@@ -149,7 +149,7 @@ REM ----------------------------------------------------------------------------
   510 PRINT#X,E$,H,B,G,G$
   510 PRINT#X,FNF(E$+STR$(H)+STR$(B)+STR$(G)+G$)  : REM Checksum
   510 CLOSE#X
-  510 PRINTTAB(0,15);"DIVRememberMODyourEORpassword"
+  510 PRINTTAB(0,15);"{red}Remember{yellow}your{green}password"
   510 A$=INKEY$200:GOTO630
 
 REM ----------------------------------------------------------------------------
@@ -381,8 +381,8 @@ REM Event handlers (called from line 1550):
  1700 PROCC(1,?&7701,E$+" is Frazzled"):RETURN
  1710 g=?&7701                       : REM Event 12: Zapped
  1710 IF!(&A00+4*11)=A*&100 RETURN   : REM Shield protects
- 1711 PROCB(CHR$141+"You areSTEPZAPpedSPCby "+?&7703):VDU7,7,7
- 1711 PROCB(CHR$141+"You areSTEPZAPpedSPCby "+?&7703)
+ 1711 PROCB(CHR$141+"You are{flash}ZAPped{steady}by "+$&7703):VDU7,7,7
+ 1711 PROCB(CHR$141+"You are{flash}ZAPped{steady}by "+$&7703)
  1711 D=D-?&7702
  1711 PROCC(1,g,E$+" is ZAPped. Stamina="+STR$(INTD)):RETURN
  1760 g=?&7701                       : REM Event 13: Shot
@@ -468,7 +468,7 @@ REM ----------------------------------------------------------------------------
  2270 IF(C$="ON"ORC$="OFF")ANDC$=D$C$="LIGHTS"
  2280 IF(C$="POWER"ORC$="SWITCH"ORLEFT$(C$,5)="LIGHT")ANDB=12PROC`:ENDPROC
  2290 IFC$="GO"ORC$="WALK"ORC$="RUN"PROCt:PROCK:ENDPROC
- 2300 IFC$="DEBUG":PRINT"MODBITESSTEPDEERRORBOTTOM : MODOW!!":ENDPROC
+ 2300 IFC$="DEBUG":PRINT"{yellow}BITES{flash}DE{magenta}BOTTOM : {yellow}OW!!":ENDPROC
  2310 IFC$="DROP"ORC$="THROW"PROCa:ENDPROC
  2320 IFC$="PULL"ANDD$="Rope"PROCu:ENDPROC
  2330 IFC$="SUMMON"PROCZ:ENDPROC

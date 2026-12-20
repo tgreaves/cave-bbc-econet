@@ -2,9 +2,11 @@
 OBJINIT FILE DECODER - Initial Object/Creature Placement
 ================================================================================
 
-Header/Load Address: 0x00000002
+First four bytes (&A00-&A03): activity 2, then 0, 0, 0
+  ?&A00 = CCM activity, ?&A01 = points due, ?&A02 = lights (bit 0) and
+  Staff charges (bits 1-3), ?&A03 = portcullis. Not a load address
 
-Total entries: 63
+Entries after the first four bytes: 63 (42 used)
 Expected: 15 objects + 27 creatures = 42 total
 
 CORRECTED OBJECT MAPPING (decoder was off by one starting at object 5):
@@ -26,9 +28,9 @@ CORRECTED OBJECT MAPPING (decoder was off by one starting at object 5):
 15. Treasure             = 0x00000001 -> Room 1 (randomly placed by DEFPROCU)
 16. Dragon               = 0x00031026 -> Room 38 (stamina: 784)
 17. Troll                = 0x00005717 -> Room 23 (stamina: 87)
-18. (unnamed)            = 0x00003005 -> Room 5 (stamina: 48)
+18. Rat                  = 0x00003005 -> Room 5 (stamina: 48)
 19. Maggot               = 0x0000430B -> Room 11 (stamina: 67)
-20. (unnamed)            = 0x00002227 -> Room 39 (stamina: 34)
+20. Bug                  = 0x00002227 -> Room 39 (stamina: 34)
 21. Author               = 0x00024314 -> Room 20 (stamina: 579)
 22. Spider               = 0x00003143 -> Room 67 (stamina: 49)
 23. Coward               = 0x0000262E -> Room 46 (stamina: 38)
@@ -39,16 +41,16 @@ CORRECTED OBJECT MAPPING (decoder was off by one starting at object 5):
 28. Adder                = 0x00002A1A -> Room 26 (stamina: 42)
 29. Worm                 = 0x00000614 -> Room 20 (stamina: 6)
 30. Drunk                = 0x00003720 -> Room 32 (stamina: 55)
-31. (unnamed)            = 0x0000303F -> Room 63 (stamina: 48)
+31. Rat                  = 0x0000303F -> Room 63 (stamina: 48)
 32. Toad                 = 0x00003C3F -> Room 63 (stamina: 60)
-33. (unnamed)            = 0x00000014 -> Room 20
+33. Bat                  = 0x00000014 -> Room 20 (stamina: 0: it starts dead, lying in the Armoury)
 34. Guardian             = 0x00FFFF37 -> Room 55 (stamina: 65535) [CREATURE, not object]
 35. Goblin               = 0x00003203 -> Room 3 (stamina: 50)
-36. (unnamed)            = 0x0000140D -> Room 13 (stamina: 20)
+36. Elf                  = 0x0000140D -> Room 13 (stamina: 20)
 37. Dwarf                = 0x00003C0D -> Room 13 (stamina: 60)
 38. Necromancer          = 0x00003225 -> Room 37 (stamina: 50)
 39. Centipede            = 0x0000500E -> Room 14 (stamina: 80)
-40. (unnamed)            = 0x00006408 -> Room 8 (stamina: 100)
+40. Orc                  = 0x00006408 -> Room 8 (stamina: 100)
 41. Skeleton             = 0x00006453 -> Room 83 (stamina: 100)
 42. Caveman              = 0x00009655 -> Room 85 (stamina: 150)
 
@@ -59,7 +61,10 @@ NOTES:
 - Room 56 = Bank (for treasure deposit)
 - High bytes for creatures = initial stamina/health
 - Objects 11-15 (Shield, Crystal, Staff, Amulet, Treasure) start in room 1
-  and are randomly placed by DEFPROCU in rooms excluding wizard's domain (16-20)
+  and are randomly placed by DEFPROCU in rooms 1-70 (RND(b), b=70 at line
+  200), excluding the Wizard's domain (16-20)
+- Stamina can exceed the creature's health in B$: the Dragon starts at 784
+  (health 600), the Guardian at 65535
 - There is NO "Guardian" object - Guardian is a creature (entry 34)
 - The original decoder was off by one starting at object 5 (Bow was missing)
 ================================================================================

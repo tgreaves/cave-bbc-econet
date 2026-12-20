@@ -10,6 +10,9 @@
 * Fixed: Fighting as in CAVE: its damage, messages and points, the Arrow left with the target, double damage to a Wizard, a ZAP turned back by the Shield.
 * Fixed: Creatures' attacks are CAVE's ("I am struck by The Troll"), and only the victim sees them.
 * Fixed: CHARGE gives the Staff CAVE's five charges, kept with the lights in one byte.
+* Fixed: TELEPORT, SUMMON, DEPLOY, ANNOY, PACIFY, ALIAS, DRINK, VIEW, FORCE, EXORCISE, COLLAPSE, PULL and QUIT as in CAVE.
+* Fixed: The cave starts as CAVE's OBJINIT has it (the Dragon at 784 stamina, the dead Bat in the Armoury), with things scattered over rooms 1-70.
+* Fixed: Logging in lists everyone in CAVE, and your rank, as CAVE did.
 
 # 1.1.0 (2026-01-27)
 

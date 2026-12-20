@@ -110,6 +110,21 @@ async def receive_attack(victim: Player, kind: str, damage: int, by: str, attack
         game_state.remove_player(victim)
         active_connections.pop(victim.name, None)
 
+async def procf(player: Player, credit_killer: bool = False):
+    """
+    PROCF (3790): everyone hears you've gone, and what you carried stays in
+    the room. Dying (1520), or quitting too weak (2700), also puts
+    10+RND(H/20) points in your last attacker's ?&A01
+    """
+    await broadcast_to_all({"type": "message", "text": f"{player.display_name} has departed.", "style": "action", "beeps": 1})
+    for item in list(player.inventory):
+        player.remove_item(item)
+        game_state.add_object_to_room(player.room_id, item)
+    killer = game_state.get_player(getattr(player, "last_attacker", None) or "")
+    if credit_killer and killer and killer.name != player.name:
+        q = player.score / 20
+        await credit_points(killer, int(10 + (random.randint(1, int(q)) if q >= 1 else random.random())) & 0xFF)
+
 async def handle_player_death(player: Player, skip_death_message: bool = False):
     """
     Handle player death with authentic BBC Micro death sequence
@@ -144,16 +159,7 @@ async def handle_player_death(player: Player, skip_death_message: bool = False):
             # Longer delay to let player process what's happening
             await asyncio.sleep(1.5)
         
-        # PROCF (3790): everyone hears you've gone, and what you carried stays in the room
-        await broadcast_to_all({"type": "message", "text": f"{player.display_name} has departed.", "style": "action", "beeps": 1})
-        for item in list(player.inventory):
-            player.remove_item(item)
-            game_state.add_object_to_room(player.room_id, item)
-        # 1520: PROCC(10+RND(H/20),g,...) puts points in your killer's ?&A01
-        killer = game_state.get_player(getattr(player, "last_attacker", None) or "")
-        if killer and killer.name != player.name and not skip_death_message:
-            q = player.score / 20
-            await credit_points(killer, int(10 + (random.randint(1, int(q)) if q >= 1 else random.random())) & 0xFF)
+        await procf(player, credit_killer=not skip_death_message)
 
         # Save player data (PROCF cleanup)
         save_data = player.to_save_dict()
@@ -626,38 +632,20 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         else:
             welcome_msg = "Welcome new caver"
         
-        # Check if there are other players (matching BBC Micro behavior)
+        # 630-890: the welcome; "You are the only caver here." (700); the rank
+        # (860-880); then PROCH, everyone in CAVE, you included
         other_players = [p for p in game_state.players.values() if p.name != player_name]
-        
+        lines = [welcome_msg]
         if len(other_players) == 0:
-            # You are alone
-            player_list_msg = "You are the only caver here."
-        else:
-            # Show player list (matching WHO command format exactly)
-            player_list_msg = "These people are in CAVE\n"
-            
-            is_wizard = (player.rank == "Wizard")
-            
-            for p in other_players:
-                # Print player display name
-                player_list_msg += p.display_name
-                
-                # Wizards see extra info (stamina and station number)
-                if is_wizard:
-                    # TAB(8) = column 8, TAB(22) = column 22
-                    # Pad to column 8, show stamina, pad to column 22, show station
-                    padding1 = max(1, 8 - len(p.display_name))
-                    player_list_msg += " " * padding1
-                    stamina_text = f"stamina {int(p.stamina)}"
-                    player_list_msg += stamina_text
-                    
-                    # Calculate padding to reach column 22
-                    current_pos = len(p.display_name) + padding1 + len(stamina_text)
-                    padding2 = max(1, 22 - current_pos)
-                    player_list_msg += " " * padding2
-                    player_list_msg += f"stn {p.room_id}"
-                
-                player_list_msg += "\n"
+            # CAVE's line 700 also reloaded OBJINIT here, starting the cave
+            # again; this one keeps its state while no one is in it (agreed)
+            lines.append("You are the only caver here.")
+        if player.rank == "Master Caver":
+            lines.append("Master Caver")
+        elif player.rank == "Warrior":
+            lines.append("Warrior")
+        welcome_msg = "\n".join(lines)
+        player_list_msg = (await command_parser.who(player))["message"].rstrip("\n")
         
         await send_to_player(player, {
             "type": "welcome",
@@ -680,10 +668,11 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         await send_room_update(player)
         
         # Announce to other players in room
-        await broadcast_to_room(player.room_id, {
+        await broadcast_to_room(player.room_id, {     # PROCL (1366): your first look tells the room
             "type": "message",
-            "text": f"{player.display_name} has entered the cave.",
-            "style": "action"  # Changed to action so it goes to status area
+            "text": f"{player.display_name} has arrived.",
+            "style": "action",
+            "beeps": 1
         }, exclude=player_name)
     
     try:
@@ -771,7 +760,10 @@ async def execute_force(player: Player, method: str) -> dict:
     
     target_player = game_state.get_player(player.force_target)
     if not target_player:
-        return {"message": "Target not found"}
+        return {"message": ""}
+    # I$, what the victim is told forced them (4170-4200): a Wizard's "Magic!",
+    # "Magic", or for Strength the forcer's name
+    player.force_by = method if method in ("Magic!", "Magic") else player.display_name
     
     success = False
     
@@ -807,7 +799,7 @@ async def execute_force(player: Player, method: str) -> dict:
         # Strength method (line 4210-4220) - REQUIRES same room
         # Line 4210: IFFNA(T)ENDPROC - Check target present
         if target_player.room_id != player.room_id:
-            return {"message": f"But {target_player.name} isn't here", "beeps": 1}
+            return {"message": f"But {player.force_name} isn't here", "beeps": 1}
         
         # Line 4220: IF(J-10)<!(T+12)ORRND(3)=1
         # Fails if: (player_max_stamina - 10) < target_stamina OR random(1-3)==1
@@ -821,6 +813,8 @@ async def execute_force(player: Player, method: str) -> dict:
     # For now, assume all non-blocked commands are valid
     # The actual command will be executed by the target
     
+    if success and target_player.has("Amulet"):                         # 4250 FNI: the Amulet blocks it
+        return {"message": "Your magical powers are blocked !!!", "beeps": 1}
     if success:
         return {
             "message": "",  # No message on success
@@ -887,7 +881,7 @@ async def handle_command(player: Player, data: dict):
                     # Notify target they're being forced (with 2 beeps)
                     await send_to_player(target_player, {
                         "type": "message",
-                        "text": f"\n\nYou are being FORCEd by {player.display_name}",
+                        "text": f"\n\nYou are being FORCEd by {player.force_by}",
                         "style": "system",
                         "beeps": 2
                     })
@@ -944,18 +938,8 @@ async def handle_command(player: Player, data: dict):
         # Player is choosing Magic or Strength (single keypress)
         choice = command.strip().upper()
         
-        if not choice or choice[0] not in ['M', 'S']:
-            # Invalid key, ask again
-            await send_to_player(player, {
-                "type": "message",
-                "text": "Use Magic or Strength (M/S)?",
-                "single_key": True,
-                "beeps": 1
-            })
-            return
-        
-        # Use first character only
-        method = "Magic" if choice[0] == 'M' else "Strength"
+        # FNJ (4270): M is Magic, any other key Strength
+        method = "Magic" if choice[:1] == 'M' else "Strength"
         result = await execute_force(player, method)
         
         # Send result message if any
@@ -986,7 +970,7 @@ async def handle_command(player: Player, data: dict):
                 # Notify target they're being forced (with 2 beeps)
                 await send_to_player(target_player, {
                     "type": "message",
-                    "text": f"\n\nYou are being FORCEd by {player.display_name}",
+                    "text": f"\n\nYou are being FORCEd by {player.force_by}",
                     "style": "system",
                     "beeps": 2
                 })
@@ -1035,113 +1019,38 @@ async def handle_command(player: Player, data: dict):
     player.regenerate_stamina()
     
     # Handle QUIT sequence with delays (matching BBC Micro timing)
-    if result.get("quit_sequence"):
-        # Disable input immediately (before "Hold on" appears)
-        await send_to_player(player, {
-            "type": "disable_input"
-        })
-        
-        # Line 2720: "Hold on"
-        await send_to_player(player, {
-            "type": "message",
-            "text": "Hold on",
-            "style": "system"
-        })
-        
-        # Delay before first dots
+    if result.get("quit_sequence"):                                     # 2700-2810
+        await send_to_player(player, {"type": "disable_input"})
+        if result.get("weak"):                                          # 2700: PROCF, and your attacker is credited
+            await procf(player, credit_killer=True)
+        await send_to_player(player, {"type": "clear_screen"})         # 2710 VDU26,12
+        if player.score > 4000:
+            player.score = 4000
+            await send_to_player(player, {"type": "message", "text": "Aren't you fed up with CAVE?", "style": "system"})
+        await send_to_player(player, {"type": "message", "text": "Hold on", "style": "system"})
+        if not result.get("weak"):
+            await procf(player)
         await asyncio.sleep(0.8)
-        
-        # Line 2740: ".."
-        await send_to_player(player, {
-            "type": "message",
-            "text": "..",
-            "style": "system"
-        })
-        
-        # Save player data
+        await send_to_player(player, {"type": "message", "text": "..", "style": "system"})
         from player_data import save_player
-        
         save_data = player.to_save_dict()
-        
-        # Add password hash (stored on player object)
         if hasattr(player, 'password_hash'):
             save_data['password_hash'] = player.password_hash
-        else:
-            print(f"⚠️  Warning: Player {player.name} has no password_hash!")
-            await send_to_player(player, {
-                "type": "message",
-                "text": "Error: Cannot save without password. Please contact admin.",
-                "style": "error",
-                "beeps": 1
-            })
-            return
-        
-        print(f"Saving player {player.name} data: {save_data}")
-        
-        # Send disk activity notification
-        await send_to_player(player, {
-            "type": "disk_activity",
-            "operation": "write"
-        })
-        
+        await send_to_player(player, {"type": "disk_activity", "operation": "write"})
         success, disk_time = save_player(save_data)
-        print(f"📀 Save completed (disk time: {disk_time:.2f}s)")
-        
-        # Delay during save (already included in save_player, but add a bit more for visual effect)
         await asyncio.sleep(0.3)
-        
-        # Line 2740: "."
-        await send_to_player(player, {
-            "type": "message",
-            "text": ".",
-            "style": "system"
-        })
-        
-        # Delay after final dot
+        await send_to_player(player, {"type": "message", "text": ".", "style": "system"})
         await asyncio.sleep(0.8)
-        
-        if success:
-            # Line 2810: "Saved."
-            await send_to_player(player, {
-                "type": "message",
-                "text": "Saved.",
-                "style": "system"
-            })
-            
-            # Delay before GOING screen
-            await asyncio.sleep(1.0)
-            
-            # Send disconnect message to trigger GOING screen
-            await send_to_player(player, {
-                "type": "disconnect",
-                "message": "Goodbye!"
-            })
-            
-            # Mark player as intentionally quitting (not a disconnect)
-            player.is_quitting = True
-            
-            # Remove player from game immediately
-            game_state.remove_player(player)
-            if player.name in active_connections:
-                del active_connections[player.name]
-            
-            # Announce to room
-            await broadcast_to_room(player.room_id, {
-                "type": "message",
-                "text": f"{player.display_name} has left the cave.",
-                "style": "action"
-            })
-            
-            # Close connection
-            await player.websocket.close()
+        if not success:
+            await send_to_player(player, {"type": "message", "text": "Fail(F)", "style": "system"})
         else:
-            await send_to_player(player, {
-                "type": "message",
-                "text": "Error saving your data. Please try again.",
-                "style": "error",
-                "beeps": 1
-            })
-        
+            await send_to_player(player, {"type": "message", "text": "Saved.", "style": "system"})
+        await asyncio.sleep(1.0)
+        await send_to_player(player, {"type": "disconnect", "message": "Goodbye!"})   # 2810 *GOING
+        player.is_quitting = True
+        game_state.remove_player(player)
+        active_connections.pop(player.name, None)
+        await player.websocket.close()
         return
     
     # Handle QUIT command (old style, shouldn't be reached)
@@ -1275,7 +1184,7 @@ async def handle_command(player: Player, data: dict):
             "type": "message",
             "text": message_text,
             "style": "action",  # Goes to status area
-            "beeps": result.get("beeps", 0)
+            "beeps": 1          # every message from the network rings the bell (1580)
         })
     
     # Broadcast chat messages (to room only)
@@ -1358,18 +1267,7 @@ async def handle_command(player: Player, data: dict):
                 # Simulate disk read delay
                 await asyncio.sleep(0.15)
             
-            # Check if room has graphics
-            has_graphic = view_room_id in game_state.rooms_with_graphics
-            graphic_url = f"/graphics/room_{view_room_id}.png" if has_graphic else None
-            
-            # Send the viewed room's graphics
-            await send_to_player(player, {
-                "type": "view_room",
-                "room_id": view_room_id,
-                "has_graphic": has_graphic,
-                "graphic_url": graphic_url
-            })
-            
+            # PROCv loads R.<room>, the text alone: no picture
             # Add delay before showing text (like LOOK command)
             await asyncio.sleep(0.2)
             
@@ -1391,13 +1289,15 @@ async def handle_command(player: Player, data: dict):
         await broadcast_to_room(29, {
             "type": "message",
             "text": "The portcullis goes UP",
-            "style": "action"
-        })
+            "style": "action",
+            "beeps": 1
+        }, exclude=player.name)
         await broadcast_to_room(30, {
             "type": "message",
             "text": "The portcullis goes UP",
-            "style": "action"
-        })
+            "style": "action",
+            "beeps": 1
+        }, exclude=player.name)
         # No need to refresh room display - the message is enough
     
     # Handle RELEASE rope (portcullis lowered) - line 3770
@@ -1406,13 +1306,15 @@ async def handle_command(player: Player, data: dict):
         await broadcast_to_room(29, {
             "type": "message",
             "text": "The portcullis FALLS",
-            "style": "action"
-        })
+            "style": "action",
+            "beeps": 1
+        }, exclude=player.name)
         await broadcast_to_room(30, {
             "type": "message",
             "text": "The portcullis FALLS",
-            "style": "action"
-        })
+            "style": "action",
+            "beeps": 1
+        }, exclude=player.name)
         # No need to refresh room display - the message is enough
     
     # Handle COLLAPSE command (line 2620: Wizard triggers cave collapse for all players)
@@ -1429,13 +1331,9 @@ async def handle_command(player: Player, data: dict):
                 "type": "disable_input"
             })
         
-        # Send collapse message once to all players (including wizard)
-        await broadcast_to_all({
-            "type": "message",
-            "text": "Cave collapses",
-            "style": "normal",  # Main screen, not status
-            "beeps": 3  # Dramatic!
-        })
+        # 1620: each other station prints "Cave collapses", PROCF, *GOING
+        for p in players_to_kill:
+            await send_to_player(p, {"type": "message", "text": "Cave collapses", "style": "normal"})
         
         # Small pause before death sequence
         await asyncio.sleep(1.0)
@@ -1456,6 +1354,8 @@ async def handle_command(player: Player, data: dict):
             if p.name in active_connections:
                 del active_connections[p.name]
         
+        # 2620: then PROCH for the Wizard
+        await send_to_player(player, {"type": "message", "text": (await command_parser.who(player))["message"], "style": "normal"})
         print(f"✅ COLLAPSE complete - {len(players_to_kill)} players killed, {wizard_name} survives")
         return
     
@@ -1469,36 +1369,24 @@ async def handle_command(player: Player, data: dict):
             
             print(f"🔮 SUMMON: {player.name} (room {player.room_id}) summoning {target_player.name} (room {old_room}) to room {summon_room}")
             
-            # Notify summoned player (line 1670: PROCY(?&7702):PRINTJ$;C$;)
-            await send_to_player(target_player, {
-                "type": "message",
-                "text": f"You have been summoned by {player.display_name}!",
-                "style": "combat"
-            })
-            
-            # Announce "vanishes" to old room ONLY (exclude the target)
-            # The summoner should NOT see this message (they're in a different room)
-            print(f"   Broadcasting 'vanishes' to room {old_room}, excluding {target_player.name}")
-            await broadcast_to_room(old_room, {
-                "type": "message",
-                "text": f"{target_player.display_name} vanishes!",
-                "style": "action"
-            }, exclude=target_player.name)
-            
-            # Update summoned player's room
+            # Their station does PROCY (1670): "You vanish", both rooms told, the new room shown
+            await send_to_player(target_player, {"type": "message", "text": "\nYou vanish " + random.choice(["", "in a puff of smoke"]),
+                                                 "style": "normal", "beeps": 2})
+            await broadcast_to_room(old_room, {"type": "message", "text": vanish_text(target_player), "style": "action", "beeps": 1},
+                                    exclude=target_player.name)
             target_player.room_id = summon_room
             await send_room_update(target_player)
-            
-            # Announce "appears" to new room (summoner's room)
-            # Everyone in the summoner's room sees this, INCLUDING the summoner
-            # Only exclude the target player
-            print(f"   Broadcasting 'appears' to room {summon_room}, excluding {target_player.name}")
-            await broadcast_to_room(summon_room, {
-                "type": "message",
-                "text": f"{target_player.display_name} appears!",
-                "style": "action"
-            }, exclude=target_player.name)
+            await broadcast_to_room(summon_room, {"type": "message", "text": appear_text(target_player), "style": "action", "beeps": 1},
+                                    exclude=target_player.name)
     
+    # A creature summoned (PROCO, 3350): its old room and its new one are told
+    if result.get("creature_moved"):
+        moved = result["creature_moved"]
+        await broadcast_to_room(moved["old_room"], {"type": "message", "style": "action", "beeps": 1,
+                                "text": f"The {moved['name']} {random.choice(cave_data.VANISHES)}s " + random.choice(["", " into thin air"])})
+        await broadcast_to_room(moved["new_room"], {"type": "message", "style": "action", "beeps": 1,
+                                "text": f"The {moved['name']} {random.choice(cave_data.APPEARS)}s!"}, exclude=player.name)
+
     # Update inventory
     if result.get("inventory_changed"):
         await send_to_player(player, {

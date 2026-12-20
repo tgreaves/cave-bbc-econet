@@ -72,15 +72,11 @@ class Creature:
             self.max_stamina = 10
         
         # Current stamina (use initial stamina if provided, otherwise max stamina)
-        # Cap stamina to max_stamina (some OBJINIT values exceed max)
-        if initial_stamina > 0:
-            self.stamina = min(initial_stamina, self.max_stamina)
-        else:
-            self.stamina = self.max_stamina
+        self.stamina = initial_stamina                                  # OBJINIT's, uncapped (the Dragon starts at 784)
         
         # State flags
         self.is_aggressive = (self.behavior == 'A')  # Aggressive by default?
-        self.is_dead = False
+        self.is_dead = self.stamina <= 0                                # !T<256: lies dead where it is (the Bat, in room 20)
         self.last_action_tick = 0
     
     def is_passive(self) -> bool:
@@ -196,50 +192,5 @@ class Creature:
         }
 
 
-# Creature database (from data file analysis)
-CREATURE_DATA = {
-    16: ("Dragon", "B00015000000011160H600"),
-    17: ("Troll", "B30005030060002004H080"),
-    19: ("Maggot", "B20020005085010006H060"),
-    21: ("Author", "B00000210099912120H500"),
-    22: ("Spider", "B10010005010010002H040"),
-    23: ("Coward", "B50000002000002003H050"),
-    24: ("Killer", "B00004080095006008H100"),
-    25: ("Viper", "B20004060050010006H035"),
-    26: ("Cobra", "B20004060050010006H035"),
-    27: ("Python", "B20004060050010006H035"),
-    28: ("Adder", "B20004060050010006H035"),
-    29: ("Worm", "B95000030000002002H005"),
-    30: ("Drunk", "B30010070020002002H040"),
-    32: ("Toad", "B50010020040010006H040"),
-    34: ("Guardian", "B00000000000012050H999"),
-    35: ("Goblin", "B50010020040006006H050"),
-    37: ("Dwarf", "B50010020040010008H060"),
-    38: ("Necromancer", "B20010010050012030H500"),
-    39: ("Centipede", "B50010020040010008H080"),
-    41: ("Skeleton", "B10000505005002001H100"),
-    42: ("Caveman", "B10000505005002001H150"),
-}
-
-# Initial creature placement (from OBJINIT file - corrected with 4-byte header offset)
-INITIAL_CREATURE_PLACEMENT = {
-    3: [(35, 50)],  # Goblin
-    5: [(18, 48)],  # (unnamed)
-    8: [(40, 100)],  # (unnamed)
-    11: [(19, 67)],  # Maggot
-    13: [(36, 20), (37, 60)],  # (unnamed), Dwarf
-    14: [(39, 80)],  # (unnamed)
-    20: [(21, 579), (24, 112), (29, 6), (33, 0)],  # Author, Killer, Worm, (unnamed)
-    23: [(17, 87)],  # Troll
-    26: [(25, 42), (26, 42), (27, 42), (28, 42)],  # Viper, Cobra, Python, Adder
-    32: [(30, 55)],  # Drunk
-    37: [(38, 50)],  # Necromancer
-    38: [(16, 784)],  # Dragon (in Dragon's Lair!)
-    39: [(20, 34)],  # (unnamed)
-    46: [(23, 38)],  # Coward
-    55: [(34, 65535)],  # Guardian
-    63: [(31, 48), (32, 60)],  # (unnamed), Toad
-    67: [(22, 49)],  # Spider
-    83: [(41, 100)],  # Skeleton
-    85: [(42, 150)],  # Caveman
-}
+# The creatures' names, properties and starting places come from CAVE's DATA
+# and OBJINIT files: see cave_data.py and GameState.load_creatures.

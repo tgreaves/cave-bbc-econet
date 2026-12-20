@@ -10,8 +10,12 @@ the F=42 objects and creatures, its name A$ and its properties B$.
 from pathlib import Path
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "static" / "intro" / "data"
+OBJINIT_FILE = DATA_FILE.with_name("OBJINIT")
 
-F = 42
+F = 42      # objects and creatures (line 200)
+Z = 15      # the last object; creatures are Z+1..F
+K = 10      # the last object with a fixed place; PROCU scatters K+1..Z
+B_ROOMS = 70   # b (line 200, R=70:b=R): RND(b) picks a room 1-70
 
 
 def _read():
@@ -42,3 +46,20 @@ def _read():
 def fnb(text: str) -> str:
     """FNB (line 6110): the letters only, in capitals"""
     return ''.join(c for c in text.upper() if 'A' <= c <= 'Z')
+
+
+def _objinit():
+    """
+    OBJINIT, loaded to &A00 (OSCLI"LO.OBJINIT", line 700 and REGEN): the
+    activity, then four bytes for each object and creature, !T = room +
+    &100 * stamina (0 for an object)
+    """
+    d = OBJINIT_FILE.read_bytes()
+    things = []
+    for t in range(1, F + 1):
+        v = int.from_bytes(d[t * 4:t * 4 + 4], "little")
+        things.append((v & 0xFF, v >> 8))
+    return d[0], things
+
+
+INITIAL_ACTIVITY, INITIAL_PLACES = _objinit()   # INITIAL_PLACES[t-1] = (room, stamina) for A$(t)

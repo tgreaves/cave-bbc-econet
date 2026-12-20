@@ -39,7 +39,7 @@ REM Configure function key 0 for recovery
    90 *KEY 0 OLD|MRUN|M
 
 REM Display startup message
-   91 PRINT'''"ERRORCheck your gear before descending."'''
+   91 PRINT'''"{magenta}Check your gear before descending."'''
 
 REM Clear network data buffer (&7800-&7BFF)
    92 FOR I%=&7800 TO &7BFF:!I%=0:NEXT
@@ -62,9 +62,9 @@ REM Set up error handler and chain to CHECK program
 REM ----------------------------------------------------------------------------
 REM ERROR HANDLER - CHECK program not found
 REM ----------------------------------------------------------------------------
-  160 PRINT "ERRORUnable to check your cave gear !"
+  160 PRINT "{magenta}Unable to check your cave gear !"
   170 TX=TIME:REPEATUNTILTIME>TX+50  : REM Wait 1 second
-  180 PRINT"Hope this works OK ... don't blame me ifyouMODDIE!!"
+  180 PRINT"Hope this works OK ... don't blame me ifyou{yellow}DIE!!"
 
 REM Reconfigure function key and start CAVE anyway
   190 *KEY 0 LOAD "CAVE"|MRUN|M
