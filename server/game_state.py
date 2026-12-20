@@ -353,12 +353,8 @@ class GameState:
         """Get all creatures in a specific room"""
         creature_ids = self.creatures_by_room.get(room_id, [])
         
-        # In mortuary (room 19), show dead creatures
-        # In other rooms, only show living creatures
-        if room_id == 19:
-            return [self.creatures[cid] for cid in creature_ids if cid in self.creatures]
-        else:
-            return [self.creatures[cid] for cid in creature_ids if cid in self.creatures and not self.creatures[cid].is_dead]
+        # Dead or alive, as CAVE's ?T=B counts them (the dead Bat lies in the Armoury)
+        return [self.creatures[cid] for cid in creature_ids if cid in self.creatures]
     
     def reset_creatures_targeting_player(self, player_name: str):
         """

@@ -295,6 +295,16 @@ Player files are stored in `player_data/` as JSON with only essential fields:
 
 ---
 
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                  # the server: commands, several cavers at once, logging in
+node --test tests/js/*.test.cjs         # the browser side: typing rules, teletext, the loading sequence
+```
+
+The server tests log cavers in (some through the real WebSocket endpoint) and check what each one's screen is sent: who hears a SAY, what a victim and an attacker are told, where things end up. The expected messages are CAVE's own, from its BASIC. `scripts/intro-reference/` checks the loading sequence against the original programs running in jsbeeb.
+
 ## Key Locations
 
 - **Room 1** - Main Entrance / Altar (charge Staff of Merlin here)

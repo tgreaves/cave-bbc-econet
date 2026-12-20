@@ -98,7 +98,12 @@ async def receive_attack(victim: Player, kind: str, damage: int, by: str, attack
     if kind == "zap" and victim.has("Shield"):                          # 1710: the Shield stops it
         return
     seen, bells, reply = RECEIVED[kind]
-    text = f"{random.choice(cave_data.I_AM_HIT) if kind == 'hit' else seen} by {by}" if kind != "zap" else f"{seen}{by}"
+    if kind == "hit":
+        text = f"{random.choice(cave_data.I_AM_HIT)} by {by}"         # 1610 H$(RND(3))+" by "+$&7703
+    elif kind == "zap":
+        text = f"{seen}{by}"
+    else:
+        text = f"{seen} {by}"
     victim.take_damage(damage if kind == "zap" else damage * (2 if victim.rank == "Wizard" else 1))
     await send_to_player(victim, {"type": "message", "text": text, "style": "combat", "beeps": bells})
     await send_to_player(victim, {"type": "player_update", "player": victim.to_dict()})
@@ -1011,12 +1016,13 @@ async def handle_command(player: Player, data: dict):
         player.force_command = None
         return
     
+    # Line 2050, as RETURN ends the line and before the command runs:
+    # D=D-0.2:D=D+(TIME-i)/(2000+G*1000):i=TIME:IFD>J D=J
+    if not getattr(player, "pending_input", None):
+        player.regenerate_stamina()
+
     # Parse and execute command normally
     result = await command_parser.parse(player, command)
-    
-    # Apply stamina regeneration (BBC Micro line 2050)
-    # D=D-0.2:D=D+(TIME-i)/(2000+G*1000):i=TIME:IFD>J D=J
-    player.regenerate_stamina()
     
     # Handle QUIT sequence with delays (matching BBC Micro timing)
     if result.get("quit_sequence"):                                     # 2700-2810
@@ -1257,6 +1263,8 @@ async def handle_command(player: Player, data: dict):
         view_room = game_state.get_room(view_room_id)
         
         if view_room:
+            # 6470: "You concentrate, and the crystal ball glows, ..." first
+            await send_to_player(player, {"type": "message", "text": result["message"], "style": "normal"})
             # Send disk activity notification (BBC Micro: OSCLI"LO.R." loads from disk)
             if result.get("disc_sound"):
                 await send_to_player(player, {
