@@ -1,190 +1,15 @@
 """
-Command Parser for Cave-Plus
-
-IMPLEMENTED COMMANDS (44 total):
-=================================
-Movement (9):
-  N/NORTH, S/SOUTH, E/EAST, W/WEST, U/UP, D/DOWN - Move in a direction
-  GO <direction>   - Alternative movement (e.g., GO NORTH)
-  WALK <direction> - Alternative movement (e.g., WALK EAST)
-  RUN <direction>  - Alternative movement (e.g., RUN SOUTH)
-
-Interaction (14):
-  LOOK/L          - Look at current room
-  GET/TAKE/PICKUP - Pick up an object (prevents picking up creatures)
-  DROP/LEAVE      - Drop an object
-  INVENTORY/I/INV - Show inventory
-  SAY/CHAT/TALK   - Say something to players in room
-  HELLO           - Say hello (broadcasts "PlayerName says HELLO!" to room)
-  KILL            - Shows message "Life is not that simple...try HIT"
-  EXAMINE         - Examine an object (shows "You see nothing special")
-  DEPOSIT         - Deposit treasure at bank (room 56) for 20-40 points
-  TELL            - Send message to specific player or all (Wizard only for all)
-  ANNOY           - Make creature aggressive or annoy a player
-  PULL            - Pull rope to raise portcullis (rooms 29/30, auto-lowers after 10 seconds)
-  DEBUG           - Easter egg command (shows "MODBITESSTEPDEERRORBOTTOM : MODOW!!")
-  EXORCISE        - Remove ghost (disconnected) players, move their objects to armoury (room 20)
-  
-Combat (7):
-  HIT/ATTACK/FIGHT - Attack with bare hands or stick
-  STAB            - Attack with dagger/knife
-  BURN            - Attack with flamethrower
-  SHOOT           - Attack with arrow
-  ZAP/STAFF       - Wizard-only: Attack with Staff of Merlin (requires wizard rank, staff + charges)
-  BITE            - Bite target (3-6 damage, transfers poison if you're poisoned)
-  POISON          - Poison a player (requires poison item, creatures thrive on it)
-
-Magic/Special (5):
-  TELEPORT/TELE   - Teleport to an object or creature (success based on rank, score, Ruby)
-  CHARGE          - Charge Staff of Merlin at altar (room 1)
-  DRINK           - Drink vodka, poison, or medicine
-  LIGHTS/POWER/SWITCH - Toggle lights on/off (room 12 only)
-  VIEW            - Use Crystal Ball to view remote location (player, creature, or object)
-  
-Information (3):
-  SCORE/STATS/STATUS - Show score and stamina
-  WHO/PLAYERS/LIST   - List all players in game
-  HELP/COMMANDS/?    - Shout for help (broadcasts to all players, does NOT show help text)
-
-System (3):
-  QUIT/EXIT       - Save and quit game
-  FAST            - Enable fast mode - skip delays and graphics (Wizard-only)
-  SLOW            - Disable fast mode - restore normal delays and graphics
-
-Wizard-Only Commands (7):
-  WIZ             - Teleport to room 16 (Wizard's domain)
-  ROOM <number>   - Teleport to specific room number (e.g., ROOM 21)
-  SUMMON <target> - Summon object or creature to your location
-  DEPLOY <target> - Resurrect creature from mortuary to your room
-  REGEN           - Reset all objects and creatures to initial state
-  ACTIVITY <0-9>  - Set CCM activity level (0=passive, 9=maximum aggression)
-  COLLAPSE        - Trigger cave collapse - kills all players in the cave
-  PACIFY <target> - Make creature passive (opposite of ANNOY)
-  FORCE <target>  - Force another player to execute a command (interactive)
-
-Admin-Only Commands (1):
-  SETSCORE <player> <score> - Set a player's score (updates rank, stamina immediately)
-
-NOT YET IMPLEMENTED (6 commands):
-===================================
-Basic Commands:
-  END             - End game (alternative to quit) - NOT IMPLEMENTING (negative UX)
-
-Wizard-Only Commands (Not Implemented):
-  ALIAS           - Change player name
-
-COMMAND ALIASES:
-================
-  TAKE/PICKUP -> GET
-  LEAVE -> DROP
-  CHAT/TALK -> SAY
-  PLAYERS/LIST -> WHO
-  STATS/STATUS -> SCORE
-  COMMANDS/? -> HELP
-  EXIT -> QUIT
-  STAFF -> ZAP
-  TELE -> TELEPORT
-  ATTACK/FIGHT -> HIT
-  L -> LOOK
-  I/INV -> INVENTORY
-  POWER/SWITCH -> LIGHTS
-
-IMPLEMENTATION NOTES:
-=====================
-- GET command now prevents picking up creatures (shows "The [creature] is getting annoyed")
-- TELEPORT success depends on: Wizard rank (always succeeds), player level (score >= 500),
-  and Ruby possession (guarantees success)
-- TELEPORT restrictions: Magic items blocked (except for Wizards), Treasure blocked, carried objects blocked,
-  Wizard's domain blocked (rooms 16-20, except for Wizards)
-- VIEW: Use Crystal Ball to view remote location (player or creature)
-  - Shows room description, objects, creatures, and players at target's location
-  - Cannot view objects directly (crystal ball fades)
-  - Requires Crystal Ball in inventory
-- Staff of Merlin requires: Wizard rank + Staff in inventory + Charges (0-7)
-- Staff charging happens at altar (room 1) via CHARGE command
-- Creature movement has two types: walk (10x more likely) and teleport (rare)
-- Room display matches BBC Micro: no room numbers, no exits, no aggressive status
-- DEPOSIT: Treasure can be deposited at bank (room 56) for 20-40 points, then respawns randomly
-- Objects 11-15 (Crystal Ball, Staff, Amulet, Treasure, Guardian) spawn randomly on REGEN
-- TELL: Messages appear in status area (combat style), Wizards can broadcast to all
-- ANNOY: Makes creatures aggressive and target the player, or sends annoy message to players
-- LIGHTS: Toggle lights on/off in room 12 (Green room)
-  - When lights OFF and no Crystal Ball: "It is too dark to see"
-  - When lights ON or player has Crystal Ball: Normal room description shown
-  - Broadcasts to all players: "The Lights come ON" / "The Lights go OFF"
-- COLLAPSE: Wizard-only command that kills all players in the cave
-  - Sends "Cave collapses" message to all players (once)
-  - Saves all player data
-  - Kicks everyone except the wizard to GOING screen (game over)
-  - The wizard who issues the command survives
-  - Cannot be used via FORCE command
-- BITE: Bite attack that can transfer poison
-  - Against creatures: 3-6 damage, 2/3 chance creature dodges
-  - Against players: 3-5 damage, 2/3 chance player dodges
-  - If biter is poisoned, poison transfers to victim
-  - Victim receives: "You are BITEn by [attacker]" (with poison warning if transferred)
-- POISON: Poison a player with poison item
-  - Requires poison item in inventory
-  - Can only target players (not creatures)
-  - Creatures display: "The cave [creature] thrives on POISON!!"
-  - Successfully poisons target player (sets poisoned flag)
-  - Poison causes 0.05 stamina damage per tick
-  - "I am poisoned" message when stamina crosses whole number boundary
-  - "You are almost dead" message (1/20 chance per tick when stamina < 5)
-- PULL: Pull rope to raise portcullis in rooms 29/30
-  - Only works in rooms 29 or 30
-  - Raises portcullis to allow passage (East from 29, West from 30)
-  - Portcullis automatically lowers after 10 seconds
-  - Broadcasts "The portcullis goes UP" / "The portcullis FALLS" to both rooms
-  - Room descriptions show "The Portcullis is UP" or "The Portcullis is DOWN"
-  - Exits are dynamically blocked/unblocked based on portcullis state
-- GO/WALK/RUN: Alternative movement commands (BBC Micro line 2290)
-  - Takes direction as second word: GO NORTH, WALK EAST, RUN SOUTH
-  - Functionally identical to direct direction commands (N, S, E, W, U, D)
-  - Calls PROCt (process direction) then PROCK (display room)
-- HELP: Player shouts for help (BBC Micro line 2570)
-  - Broadcasts "[PlayerName] is calling for help!" to ALL players in game
-  - Does NOT show help text - that's a modern convention
-  - Original behavior: ?&7700=1:?&7701=?I:$&7702=E$+" is calling for help!":PROCA(&7700,&77FE)
-- Invalid directions: Show random error message (BBC Micro line 2230: PRINTG$(RND(3)))
-  - "I am sorry, but I cannot go in that direction."
-  - "I cannot see how I can go that way."
-- Invalid commands: Show random error message (BBC Micro line 2670: PRINTE$(RND(3)))
-  - "I don't understand"
-  - "Could you re-phrase that?"
-- EXORCISE: Remove ghost (disconnected) players from game (BBC Micro lines 3000-3100)
-  - Wizards always succeed
-  - Players with < 500 points fail ("Insufficient Experience")
-  - Other players have 1/5 chance to succeed (4/5 fail with "Concentrate!!")
-  - Moves ghost players' objects to armoury (room 20)
-  - Broadcasts "The ground trembles!!" to all players
-  - Saves ghost player data before removal
-- FAST/SLOW: Fast mode toggle (BBC Micro lines 2370, 2390)
-  - FAST (Wizard-only): j=TRUE - skips room entry delays and graphics display
-  - SLOW (anyone): j=FALSE - restores normal delays and graphics
-  - Line 1050: IFj=FALSEREPEATUNTILTIME>s+100+20*V (skip delay when j=TRUE)
-  - Line 1080: IFjORn=B n=B:ENDPROC (skip graphics when j=TRUE)
-  - No confirmation message shown
-- PACIFY: Make creature passive (BBC Micro lines 3650-3690)
-  - Wizard-only command (opposite of ANNOY)
-  - Line 3650: PROCG("PACIFY"):IFT=&A00ENDPROC (check if target exists)
-  - Line 3680: IFT<&A00PRINT"SORRY- You'll have to talk/TELL ";D$;" out of it" (error if player)
-  - Line 3690: PROCJ(T,"B") (set creature to passive behavior "B")
-  - No confirmation message shown
-- FORCE: Force another player to execute a command (BBC Micro lines 4130-4250)
-  - Interactive command with multiple prompts
-  - Wizards use Magic automatically, others choose Magic or Strength
-  - Blocked commands: QUIT, FORCE, TELL, SAY, ACTIVITY, COLLAPSE
-  - Magic method: Uses Ruby formula (RND(20/z)>1-3*has_ruby)
-    Success rates: 5% base (z=1), 10% Master Caver (z=2), 20%/40% with Ruby, 100% Wizard
-  - Strength method: Fails if target stamina > (player max stamina - 10) OR random fail
-  - Force on creatures shows "NYI"
+CAVE's commands, translated from the BASIC (original/cave-plus/original/Cave;
+listed by scripts/list_basic.py). parse() is PROCT, lines 2190-2810, in
+CAVE's order; each handler names the procedure and lines it follows. The
+words are listed in the README. Not in CAVE: ROOM and SETSCORE (admins).
 """
 
 import random
 from typing import Dict
 from player import Player
 from game_state import GameState
+import cave_data
 
 class CommandParser:
     def __init__(self, game_state: GameState, config: dict = None):
@@ -225,219 +50,212 @@ class CommandParser:
         article = "An" if first_letter in vowels else "A"
         return f"{article} {name}"
     
-    async def parse(self, player: Player, command: str) -> Dict:
-        """Parse and execute a command"""
-        command = command.strip()
-        parts = command.split(maxsplit=1)
-        
-        if not parts:
-            return {"message": ""}
-        
-        # Lowercase only the command word, keep args as-is (uppercase from client)
-        cmd = parts[0].lower()
-        args = parts[1] if len(parts) > 1 else ""
-        
-        # Movement commands
-        if cmd in self.directions:
-            return await self.move(player, self.directions[cmd])
-        
-        # GO/WALK/RUN commands (BBC Micro line 2290: IFC$="GO"ORC$="WALK"ORC$="RUN"PROCt:PROCK)
-        # These take a direction as the second word: GO NORTH, WALK EAST, RUN SOUTH
-        if cmd in ['go', 'walk', 'run']:
-            if not args:
-                return {"message": f"{cmd.upper()} where?"}
-            # Try to parse the direction from args
-            direction_word = args.lower()
-            if direction_word in self.directions:
-                return await self.move(player, self.directions[direction_word])
+    # ------------------------------------------------------------------
+    # PROCT (lines 2190-2810): what CAVE does with a command
+    # ------------------------------------------------------------------
+
+    LETTER_DIRECTIONS = {'N': 'north', 'S': 'south', 'W': 'west', 'E': 'east', 'U': 'up', 'D': 'down'}
+    ATTACKS = {'HIT', 'SHOOT', 'BURN', 'ZAP', 'STAB', 'BITE', 'STRIKE', 'THUMP', 'PUNCH', 'KICK'}
+
+    @staticmethod
+    def cave_case(command: str) -> str:
+        """
+        A command as CAVE's line editor makes it (PROCS, lines 1880-2020):
+        letters and one space only, the first word in capitals, and after the
+        space a capital then small letters ("GET Dagger"), 30 characters at most
+        """
+        out = ''
+        for ch in command:
+            if ch == ' ':
+                if out and ' ' not in out:
+                    out += ' '
+                continue
+            if not ch.isascii() or not ch.isalpha() or len(out) >= 30:
+                continue
+            if ' ' not in out:
+                out += ch.upper()
+            elif out.index(' ') < len(out) - 1:
+                out += ch.lower()
             else:
-                return {"message": f"You can't {cmd} {args}"}
-        
-        # Look command
-        if cmd in ['look', 'l']:
-            return await self.look(player)
-        
-        # Inventory command
-        if cmd in ['inventory', 'i', 'inv']:
-            return await self.inventory(player)
-        
-        # Get command
-        if cmd in ['get', 'take', 'pickup']:
-            return await self.get_item(player, args)
-        
-        # Drop command
-        if cmd in ['drop', 'leave']:
-            return await self.drop_item(player, args)
-        
-        # Say command
-        if cmd in ['say', 'chat', 'talk']:
-            return await self.say(player, args)
-        
-        # Who command
-        if cmd in ['who', 'players', 'list']:
-            return await self.who(player)
-        
-        # Score command
-        if cmd in ['score', 'stats', 'status']:
-            return await self.score(player)
-        
-        # Help command (BBC Micro line 2570: player shouts for help)
-        # IFC$="HELP"?&7700=1:?&7701=?I:$&7702=E$+" is calling for help!":PROCA(&7700,&77FE):ENDPROC
-        if cmd in ['help', 'commands', '?']:
-            return await self.help(player)
-        
-        # Attack command
-        if cmd in ['hit', 'attack', 'fight']:
-            return await self.hit(player, args)
-        
-        # Kill command (shows message)
-        if cmd in ['kill']:
-            return {"message": "Life is not that simple...try HIT", "beeps": 1}
-        
-        # Stab command (Dagger/Knife)
-        if cmd in ['stab']:
-            return await self.stab(player, args)
-        
-        # Burn command (Flamethrower)
-        if cmd in ['burn']:
-            return await self.burn(player, args)
-        
-        # Zap command (Staff of Merlin)
-        if cmd in ['zap', 'staff']:
-            return await self.zap(player, args)
-        
-        # Shoot command (Arrow)
-        if cmd in ['shoot']:
-            return await self.shoot(player, args)
-        
-        # Bite command
-        if cmd in ['bite']:
-            return await self.bite(player, args)
-        
-        # Poison command
-        if cmd in ['poison']:
-            return await self.poison(player, args)
-        
-        # Teleport command
-        if cmd in ['teleport', 'tele']:
-            return await self.teleport(player, args)
-        
-        # Summon command (Wizard ability)
-        if cmd in ['summon']:
-            return await self.summon(player, args)
-        
-        # Deploy command (Wizard ability)
-        if cmd in ['deploy']:
-            return await self.deploy(player, args)
-        
-        # Regen command (Wizard ability)
-        if cmd in ['regen']:
-            return await self.regen(player)
-        
-        # Charge command (Staff of Merlin at altar)
-        if cmd in ['charge']:
-            return await self.charge_staff(player)
-        
-        # Wiz command (Wizard teleport to room 16)
-        if cmd in ['wiz']:
-            return await self.wiz(player)
-        
-        # Room command (Wizard teleport to specific room number)
-        if cmd in ['room']:
-            return await self.room(player, args)
-        
-        # Hello command (broadcast to room)
-        if cmd in ['hello']:
-            return await self.hello(player)
-        
-        # Drink command
-        if cmd in ['drink']:
-            return await self.drink(player, args)
-        
-        # Examine command
-        if cmd in ['examine']:
-            return await self.examine(player, args)
-        
-        # Pull command (rope/portcullis)
-        if cmd in ['pull']:
-            return await self.pull(player, args)
-        
-        # Debug command (BBC Micro line 2300: easter egg message)
-        if cmd in ['debug']:
-            return {"message": "MODBITESSTEPDEERRORBOTTOM : MODOW!!"}
-        
-        # Release command (internal - triggered by pressing RETURN while holding rope)
-        if cmd in ['release', '']:
+                out += ch.upper()
+        return out.rstrip()
+
+    def dont_understand(self) -> Dict:
+        return {"message": random.choice(cave_data.DONT_UNDERSTAND)}
+
+    def is_admin(self, player: Player) -> bool:
+        return player.name in self.config.get("admins", [])
+
+    async def parse(self, player: Player, command: str) -> Dict:
+        """Parse and execute a command, in the order CAVE tries them (PROCT)"""
+        # A second prompt (FNK's line, FNG's key) waiting for its answer
+        pending = getattr(player, "pending_input", None)
+        if pending:
+            player.pending_input = None
+            return await pending(command)
+        # Not in CAVE: the admin commands, typed with digits and spaces (see README)
+        word, _, rest = command.strip().partition(' ')
+        if word.upper() == 'ROOM' and self.is_admin(player):
+            return await self.room(player, rest.strip())
+        if word.upper() == 'SETSCORE' and self.is_admin(player):
+            return await self.setscore(player, rest.strip())
+        command = self.cave_case(command)
+        if not command:
+            return {"message": ""}
+        # Line 2070: C$ is the first word, D$ the rest (D$=C$ when there is no rest)
+        C, _, D = command.partition(' ')
+        args = D                       # '' when there was only one word
+        if not D:
+            D = C
+        G = player.rank == "Wizard"
+
+        # Holding the rope (line 3730): RETURN lets go, sent by the client as RELEASE
+        if C == 'RELEASE' and getattr(player, 'holding_rope', False):
             return await self.release(player)
-        
-        # Abbreviated examine/look (shows "Idiot!")
-        if cmd in ['exa', 'loo']:
+
+        # 2210: no fighting in the mortuary
+        if player.room_id == 19 and C in self.ATTACKS:
+            return {"message": "You can't do it here."}
+        # 2220-2240: a direction, in full or by its letter; any other single letter is a way that isn't there
+        for name in cave_data.DIRECTIONS:
+            if cave_data.fnb(name) == C:
+                C = C[0]
+        if len(C) == 1:
+            if C in self.LETTER_DIRECTIONS:
+                return await self.move(player, self.LETTER_DIRECTIONS[C])
+            return {"message": random.choice(cave_data.CANT_GO)}
+        if C == 'KILL':                                                    # 2250
+            return {"message": "Life is not that simple...try HIT", "beeps": 1}
+        if C in ('GET', 'TAKE', 'LIFT', 'PICKUP'):                         # 2260
+            return await self.get_item(player, args)
+        if C in ('ON', 'OFF') and C == D:                                  # 2270: ON or OFF alone means the lights
+            C = 'LIGHTS'
+        if (C in ('POWER', 'SWITCH') or C.startswith('LIGHT')) and player.room_id == 12:   # 2280
+            return await self.lights(player, D)
+        if C in ('GO', 'WALK', 'RUN'):                                     # 2290
+            return await self.go(player, D)
+        if C == 'DEBUG':                                                   # 2300
+            return {"message": "\x83BITES\x88DE\x85BOTTOM : \x83OW!!"}
+        if C in ('DROP', 'THROW'):                                         # 2310
+            return await self.drop_item(player, D)
+        if C == 'PULL' and D == 'Rope':                                    # 2320
+            return await self.pull(player, D)
+        if C == 'SUMMON':                                                  # 2330
+            return await self.summon(player, args)
+        if C == 'EXAMINE':                                                 # 2340
+            return {"message": "You see nothing special"}
+        if C in ('EXA', 'LOO'):                                            # 2350
             return {"message": "Idiot!"}
-        
-        # Activity command (Wizard-only)
-        if cmd in ['activity']:
-            return await self.activity(player, args)
-        
-        # SETSCORE command (Admin-only)
-        if cmd in ['setscore']:
-            return await self.setscore(player, args)
-        
-        # Deposit command
-        if cmd in ['deposit']:
-            return await self.deposit(player, args)
-        
-        # Tell command
-        if cmd in ['tell']:
-            return await self.tell(player, args)
-        
-        # Annoy command
-        if cmd in ['annoy']:
-            return await self.annoy(player, args)
-        
-        # Pacify command (Wizard-only - opposite of ANNOY)
-        if cmd in ['pacify']:
-            return await self.pacify(player, args)
-        
-        # Lights command (room 12 only)
-        if cmd in ['lights', 'power', 'switch']:
-            return await self.lights(player, args)
-        
-        # Collapse command (Wizard-only)
-        if cmd in ['collapse']:
-            return await self.collapse(player)
-        
-        # Exorcise command (remove ghost/disconnected players)
-        if cmd in ['exorcise']:
-            return await self.exorcise(player)
-        
-        # Fast command (Wizard-only - skip delays and graphics)
-        if cmd in ['fast']:
+        if C == 'DEPOSIT':                                                 # 2355
+            return await self.deposit(player, D)
+        if C == 'HELLO':                                                   # 2360
+            return await self.hello(player)
+        if C == 'FAST' and G:                                              # 2370
             return await self.fast(player)
-        
-        # Slow command (disable fast mode)
-        if cmd in ['slow']:
-            return await self.slow(player)
-        
-        # View command (Crystal Ball)
-        if cmd in ['view']:
+        if C == 'VIEW':                                                    # 2380
             return await self.view(player, args)
-        
-        # Force command (interactive)
-        if cmd in ['force']:
+        if C == 'SLOW':                                                    # 2390
+            return await self.slow(player)
+        if C == 'FORCE':                                                   # 2400
             return await self.force(player, args)
-        
-        # Alias command (Wizard-only - change display name)
-        if cmd in ['alias']:
+        if C == 'DEPLOY' and G:                                            # 2410
+            return await self.deploy(player, args)
+        if C == 'TELEPORT':                                                # 2420
+            return await self.teleport(player, args)
+        if C == 'PACIFY' and G:                                            # 2430
+            return await self.pacify(player, args)
+        if C == 'ANNOY':                                                   # 2440
+            return await self.annoy(player, args)
+        # 2450 END (back to BASIC, leaving a ghost) is left out on purpose
+        if C == 'DRINK':                                                   # 2460
+            return await self.drink(player, D)
+        if C == 'ALIAS' and G:                                             # 2470
             return await self.alias(player, args)
-            
-        # Quit command (save and exit)
-        if cmd in ['quit', 'exit']:
-            return await self.quit_game(player)
-        
-        # Unknown command (BBC Micro line 2670: PRINTE$(RND(3)))
-        # Show random error message from E$() array
-        return {"message": random.choice(self.invalid_messages)}
-    
+        if C in ('USERS', 'CAVERS'):                                       # 2480
+            return await self.who(player)
+        if C == 'SHOOT':                                                   # 2490
+            return await self.shoot(player, args)
+        if C == 'BURN':                                                    # 2500
+            return await self.burn(player, args)
+        if C == 'ZAP' and G:                                               # 2510
+            return await self.zap(player, args)
+        if C == 'STAB':                                                    # 2520
+            return await self.stab(player, args)
+        if C == 'EXORCISE':                                                # 2530
+            return await self.exorcise(player)
+        if C == 'LOOK':                                                    # 2540
+            return await self.look(player)
+        if C == 'ACTIVITY' and G:                                          # 2550
+            return await self.activity(player, args)
+        if C in ('SPEAK', 'SAY', 'ASK'):                                   # 2560
+            return await self.say(player, args)
+        if C == 'HELP':                                                    # 2570
+            return await self.help(player)
+        if C == 'REGEN' and G:                                             # 2580
+            return await self.regen(player)
+        if C in ('SCORE', 'STATUS'):                                       # 2590
+            return await self.score(player)
+        if C == 'INVENT':                                                  # 2600
+            return await self.inventory(player, D if args else player.display_name)
+        if G and C == 'WIZ':                                               # 2610
+            return await self.wiz(player)
+        if C == 'COLLAPSE' and G:                                          # 2620
+            return await self.collapse(player)
+        if C == 'BITE':                                                    # 2630
+            return await self.bite(player, args)
+        if C in ('HIT', 'STRIKE', 'THUMP', 'PUNCH', 'KICK'):               # 2640
+            return await self.hit(player, args)
+        if C == 'POISON':                                                  # 2650
+            return await self.poison(player, args)
+        if C == 'TELL':                                                    # 2660
+            return await self.tell(player, args)
+        if C == 'CHARGE':                                                  # 2665
+            return await self.charge_staff(player)
+        if C != 'QUIT':                                                    # 2670
+            return self.dont_understand()
+        return await self.quit_game(player)                                # 2680-2810
+
+    def procg(self, player: Player, verb: str, args: str):
+        """
+        PROCG (line 3960) and what follows it: with no name, the last one used
+        (R$), said aloud; "Myself???" for your own; then FND. Returns
+        (name, kind, found, lines, beeps): kind is None when there's no one
+        """
+        lines, beeps = [], 0
+        D = args
+        if not args:
+            D = getattr(player, "last_name", player.display_name)
+            lines.append(f"{verb} {D}")
+        player.last_name = D                                            # 3980 R$=D$
+        myself = cave_data.fnb(D) == cave_data.fnb(player.display_name)
+        if myself:
+            lines.append("Myself???")
+            beeps += 1
+        kind, found = self.find(player, D)
+        if kind is None and D != "All":                                 # 4000 VDU21 hides FND's complaint for All
+            lines.append(found["message"])
+            beeps += found.get("beeps", 0)
+        if myself:                                                      # 4002 IFFNB(D$)=E$ T=&A00
+            kind = None
+        return D, kind, found, lines, beeps
+
+    async def go(self, player: Player, D: str) -> Dict:
+        """
+        GO, WALK or RUN (PROCt, line 5700): D$ names a direction, or the start
+        of one; then, moved or not, the room again (line 2290: PROCt:PROCK)
+        """
+        letter = ''
+        for name in cave_data.DIRECTIONS:
+            if name.startswith(D):
+                letter = D[0]
+        if not letter:
+            result = {"message": "I understand only North,South,West,East Up & Down", "beeps": 1}
+        else:
+            result = await self.move(player, self.LETTER_DIRECTIONS[letter.upper()])
+        if not result.get("moved"):
+            result["look_after"] = True
+        return result
+
     async def move(self, player: Player, direction: str) -> Dict:
         """
         Move player in a direction
@@ -448,7 +266,7 @@ class CommandParser:
         
         if not can_move:
             # BBC Micro: PRINTG$(RND(3)) - random invalid direction message
-            return {"message": random.choice(self.invalid_direction_messages), "beeps": 1}
+            return {"message": random.choice(cave_data.CANT_GO)}
         
         old_room = player.room_id
         player.room_id = next_room
@@ -459,218 +277,161 @@ class CommandParser:
             "direction": direction
         }
     
-    async def look(self, player: Player) -> Dict:
+    @staticmethod
+    def article(name: str) -> str:
+        """PROCV (line 1220): "A", and an "n" for each capital vowel in the name"""
+        return "A" + "n" * sum(1 for v in "AEIOU" if v in name) + " " + name
+
+    def thing_order(self, name: str) -> int:
+        return cave_data.NAMES.index(name) if name in cave_data.NAMES else len(cave_data.NAMES)
+
+    def room_text(self, player: Player) -> str:
         """
-        Look at current room (matching BBC Micro PROCK)
-        Line 1060: IF(?&A02AND1)=0OR!(&A00+4*12)=A*&100PRINT?&7840
-        Line 1060: IF(?&A02AND1)<>0AND!(&A00+4*12)<>A*&100PRINT"It is too dark to see"
-        
-        Lights check:
-        - If lights are ON OR player has Crystal Ball: show room
-        - If lights are OFF AND player doesn't have Crystal Ball: "It is too dark to see"
+        PROCK (lines 1010-1190): the description, or "It is too dark to see";
+        the portcullis (PROCX); the cavers here, with their stamina for a
+        Wizard (PROCL); then the objects and creatures in CAVE's order (PROCN)
         """
-        room = self.game_state.get_room(player.room_id)
-        
+        gs = self.game_state
+        room = gs.get_room(player.room_id)
         if not room:
-            return {"message": "You are nowhere."}
-        
-        # Check lighting (BBC Micro line 1060)
-        # Show room if: lights_on OR player has Crystal Ball
-        has_crystal_ball = any("crystal" in item.lower() and "ball" in item.lower() for item in player.inventory)
-        
-        if not self.game_state.lights_on and not has_crystal_ball:
-            # Too dark to see
-            return {"message": "It is too dark to see"}
-        
-        # Build description (just the room text, no exits)
-        desc = room["description"]
-        
-        # Add objects (one per line with A/An)
-        objects = self.game_state.get_objects_in_room(player.room_id)
-        if objects:
-            desc += "\n"
-            for obj in objects:
-                desc += f"\n{self.add_article(obj)} is here."
-        
-        # Add creatures (one per line with A/An, no status)
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        if creatures:
-            desc += "\n"
-            for creature in creatures:
-                desc += f"\n{self.add_article(creature.name)} is here."
-        
-        # Add players (one per line, with stamina if viewer is Wizard)
-        other_players = [
-            p for p in self.game_state.get_players_in_room(player.room_id)
-            if p.name != player.name
-        ]
-        if other_players:
-            desc += "\n"
-            for other_player in other_players:
-                line = f"\n{other_player.display_name} is here"
-                # Wizards can see other players' stamina
-                if player.rank == "Wizard":
-                    line += f" (stamina {other_player.stamina})"
-                desc += line
-        
-        return {"message": desc}
-    
-    async def inventory(self, player: Player) -> Dict:
-        """Show player inventory"""
-        if not player.inventory:
-            return {"message": "You are not carrying anything."}
-        
-        items = ", ".join(player.inventory)
-        return {
-            "message": f"You are carrying: {items} ({len(player.inventory)}/{player.max_inventory})"
-        }
-    
-    async def get_item(self, player: Player, item_name: str) -> Dict:
+            return ""
+        if not gs.lights_on and not player.has("Crystal"):           # 1060
+            return "It is too dark to see"
+        lines = [room["description"].rstrip("\n")]
+        if player.room_id in (29, 30):                                 # 1300
+            lines.append("The Portcullis is " + ("UP" if gs.portcullis_up else "DOWN"))
+        for p in gs.get_players_in_room(player.room_id):              # 1330-1360
+            if p.name == player.name:
+                continue
+            line = f"{p.display_name} is here"
+            if player.rank == "Wizard":
+                line += f" stamina {int(p.stamina)}"
+            lines.append(line)
+        things = [(self.thing_order(o), o) for o in gs.get_objects_in_room(player.room_id)]
+        things += [(c.obj_id - 1, c.name) for c in gs.get_creatures_in_room(player.room_id)]
+        for _, name in sorted(things, key=lambda t: t[0]):            # 1380 PROCN
+            lines.append(f"{self.article(name)} is here.")
+        return "\n".join(lines)
+
+    async def look(self, player: Player) -> Dict:
+        """LOOK (line 2540): PROCK"""
+        return {"message": self.room_text(player)}
+
+    def find(self, player: Player, name: str):
         """
-        Pick up an item
-        Based on PROC_ from original game (line 5770)
-        BBC Micro line 5855: IFh AND(INSTR(Hh$,D$)<>0)PRINT"One magic item only !":VDU7:ENDPROC
+        FND (line 4390): a creature of that name here, else anywhere, else a
+        caver ("I don't know who that is"). Returns ('creature', c),
+        ('player', p) or (None, message)
         """
-        if not item_name:
-            return {"message": "Get what?"}
-        
-        item_name_lower = item_name.lower()
-        
-        # Check if trying to pick up a creature (line 5840: IF!`>&FF)
-        # Creatures have stamina > 255, items don't
-        creatures = self.game_state.get_creatures_in_room(player.room_id)
-        for creature in creatures:
-            if item_name_lower in creature.name.lower():
-                return {"message": f"The {creature.name} is getting annoyed", "beeps": 1}
-        
-        # Check if player can carry more
+        gs = self.game_state
+        here = [c for c in gs.get_creatures_in_room(player.room_id) if c.name == name]
+        if here:
+            return 'creature', here[0]
+        anywhere = [c for c in gs.creatures.values() if c.name == name]
+        if anywhere:
+            return 'creature', anywhere[0]
+        wanted = cave_data.fnb(name)
+        for p in gs.players.values():
+            if cave_data.fnb(p.display_name) == wanted or p.name == wanted:
+                return 'player', p
+        return None, {"message": "I don't know who that is", "beeps": 1}
+
+    def carried(self, p: Player):
+        return sorted(p.inventory, key=self.thing_order)
+
+    async def inventory(self, player: Player, name: str) -> Dict:
+        """INVENT (PROCd, line 6280): what a caver is carrying, one to a line"""
+        kind, found = self.find(player, name)
+        if kind is None:
+            return found
+        if kind == 'creature':
+            return {"message": "\n"}                                     # 6310 PRINT
+        if found.room_id != player.room_id and not (player.rank == "Wizard" or player.score >= 500):
+            return {"message": f"But {name} is not here.", "beeps": 1}  # 6320
+        return {"message": "\n".join(self.carried(found))}
+
+    async def get_item(self, player: Player, D: str) -> Dict:
+        """
+        GET, TAKE, LIFT or PICKUP (PROC_, line 5770). CAVE's "Sorry - I can't"
+        (5830) can't be reached: its test reads the byte after the last
+        creature, which is always 0, so an unknown word isn't "here" either
+        """
+        gs = self.game_state
+        if not D:
+            return {"message": "TAKE What?"}                             # 5770
+        if D == "All":                                                  # 5890
+            taken = 0
+            for name in sorted(gs.get_objects_in_room(player.room_id), key=self.thing_order):
+                if not player.can_carry_more():
+                    break
+                if player.has_magic_item and player.is_magic_item(name):
+                    continue
+                gs.remove_object_from_room(player.room_id, name)
+                player.add_item(name)
+                taken += 1
+            return {"message": f"{taken:>10} Object{'' if taken == 1 else 's'} picked up.\n", "inventory_changed": True}
+        creature_here = any(c.name == D for c in gs.get_creatures_in_room(player.room_id))
+        if D not in gs.get_objects_in_room(player.room_id) and not creature_here:
+            return {"message": f"I don't see a {D} here."}                # 5800
+        if creature_here:
+            return {"message": f"The {D} is getting annoyed", "beeps": 1}   # 5840
         if not player.can_carry_more():
-            return {"message": "My hands are full-I can carry no more.", "beeps": 1}
-        
-        # Find item in room (case-insensitive partial match)
-        objects = self.game_state.get_objects_in_room(player.room_id)
-        
-        found_item = None
-        for obj in objects:
-            if item_name_lower in obj.lower():
-                found_item = obj
-                break
-        
-        if not found_item:
-            return {"message": f"I don't see a {item_name} here.", "beeps": 1}
-        
-        # Check magic item restriction (BBC Micro line 5855)
-        # IFh AND(INSTR(Hh$,D$)<>0)PRINT"One magic item only !":VDU7:ENDPROC
-        if player.has_magic_item and player.is_magic_item(found_item):
-            return {"message": "One magic item only !", "beeps": 1}
-        
-        # Pick up item
-        self.game_state.remove_object_from_room(player.room_id, found_item)
-        player.add_item(found_item)
-        
-        return {
-            "message": "Taken.",
-            "inventory_changed": True
-        }
-    
-    async def drop_item(self, player: Player, item_name: str) -> Dict:
-        """Drop an item"""
-        if not item_name:
-            return {"message": "Drop what?"}
-        
-        # Find item in inventory (case-insensitive partial match)
-        item_name_lower = item_name.lower()
-        
-        found_item = None
-        for item in player.inventory:
-            if item_name_lower in item.lower():
-                found_item = item
-                break
-        
-        if not found_item:
-            return {"message": f"You don't have a '{item_name}'.", "beeps": 1}
-        
-        # Drop item
-        player.remove_item(found_item)
-        self.game_state.add_object_to_room(player.room_id, found_item)
-        
-        # If dropping Staff of Merlin, reset charges to 0
-        if "staff" in found_item.lower() and "merlin" in found_item.lower():
-            player.staff_charges = 0
-        
-        return {
-            "message": f"You drop the {found_item}.",
-            "inventory_changed": True
-        }
-    
-    async def say(self, player: Player, message: str) -> Dict:
-        """Say something to other players"""
-        if not message:
-            return {"message": "Say what?"}
-        
-        return {
-            "message": f"You say: {message}",
-            "broadcast": message
-        }
-    
+            return {"message": "My hands are full-I can carry no mode.", "beeps": 1}   # 5850
+        if player.has_magic_item and player.is_magic_item(D):
+            return {"message": "One magic item only !", "beeps": 1}     # 5855
+        gs.remove_object_from_room(player.room_id, D)
+        player.add_item(D)
+        return {"message": "Taken.", "inventory_changed": True}          # 5857
+
+    async def drop_item(self, player: Player, D: str) -> Dict:
+        """DROP or THROW (PROCa, line 5940)"""
+        gs = self.game_state
+        if D == "All":                                                  # 6060
+            if not player.inventory:
+                return {"message": "I am not carrying anything", "beeps": 1}
+            for name in list(player.inventory):
+                player.remove_item(name)
+                gs.add_object_to_room(player.room_id, name)
+            return {"message": "All dropped", "inventory_changed": True}
+        if D not in cave_data.NAMES:
+            return {"message": f"I am not carrying a {D}", "beeps": 1}  # 5960
+        if not player.has(D):
+            return {"message": f"I am not carrying {D}", "beeps": 1}    # 6010
+        player.remove_item(D)
+        gs.add_object_to_room(player.room_id, D)
+        return {"message": "Dropped.", "inventory_changed": True}        # 6026
+
+    async def say(self, player: Player, args: str) -> Dict:
+        """SPEAK, SAY or ASK (PROCHA, line 3830): the message on a line of its own"""
+        async def answer(text: str) -> Dict:
+            if not text:
+                return {"message": "Not Sent"}
+            return {"broadcast": text}                                  # 3860 PROCD(1,B,E$+": "+M$)
+        player.pending_input = answer
+        return {"message": "Enter Message to everyone in this room", "input": "text", "max": 30}
+
     async def who(self, player: Player) -> Dict:
-        """List all players (matching BBC Micro format)"""
-        players = list(self.game_state.players.values())
-        
-        if not players:
-            return {"message": "No players online."}
-        
-        # BBC Micro format: "These people are in CAVE"
-        message = "These people are in CAVE\n"
-        
-        is_wizard = (player.rank == "Wizard")
-        
-        for p in players:
-            # Print player display name
-            message += p.display_name
-            
-            # Wizards see extra info (stamina and station number)
-            if is_wizard:
-                # TAB(8) = column 8, TAB(22) = column 22
-                # Pad to column 8, show stamina, pad to column 22, show station
-                padding1 = max(1, 8 - len(p.display_name))
-                message += " " * padding1
-                stamina_text = f"stamina {int(p.stamina)}"
-                message += stamina_text
-                
-                # Calculate padding to reach column 22
-                current_pos = len(p.display_name) + padding1 + len(stamina_text)
-                padding2 = max(1, 22 - current_pos)
-                message += " " * padding2
-                message += f"stn {p.room_id}"
-            
-            message += "\n"
-        
-        return {"message": message}
-    
+        """USERS or CAVERS (PROCH, line 5630)"""
+        lines = ["These people are in CAVE"]
+        for p in self.game_state.players.values():
+            line = p.display_name
+            if player.rank == "Wizard":                                 # 5650 TAB(8);" stamina ";...;TAB(22);"stn ";...
+                line = line + " " * (8 - len(line)) if len(line) <= 8 else line + "\n" + " " * 8
+                line += f" stamina {int(p.stamina)}"
+                col = len(line.split("\n")[-1])
+                line = line + " " * (22 - col) if col <= 22 else line + "\n" + " " * 22
+                line += f"stn {getattr(p, 'station', 0)}"
+            lines.append(line)
+        return {"message": "\n".join(lines) + "\n"}                     # 5670 PRINT
+
     async def score(self, player: Player) -> Dict:
-        """Show player score and stats"""
-        stats = f"""Score is {player.score}
-Stamina is {int(player.stamina)}
-Stamina limit is {player.max_stamina}"""
-        
-        return {"message": stats}
-    
+        """SCORE or STATUS (line 2590)"""
+        return {"message": f"Score is {player.score}\nStamina is {int(player.stamina)}\nStamina limit is {int(player.max_stamina)}\n"}
+
     async def help(self, player: Player) -> Dict:
-        """
-        Help command - player shouts for help
-        BBC Micro line 2570: IFC$="HELP"?&7700=1:?&7701=?I:$&7702=E$+" is calling for help!":PROCA(&7700,&77FE):ENDPROC
-        
-        This broadcasts to ALL players in the game that the player is calling for help
-        It does NOT show a help text - that's a modern convention
-        PROCA(&7700,&77FE) = broadcast to all players
-        """
-        return {
-            "message": "HELP!!",
-            "broadcast_all": f"{player.display_name} is calling for help!",
-            "beeps": 1
-        }
-    
+        """HELP (line 2570): everyone, the caller too, hears it"""
+        return {"broadcast_all": f"{player.display_name} is calling for help!", "beeps": 1}
+
     async def hit(self, player: Player, target_name: str) -> Dict:
         """Hit a creature or player (bare hands or stick)"""
         if not target_name:
@@ -1602,13 +1363,9 @@ Stamina limit is {player.max_stamina}"""
     
     async def room(self, player: Player, room_number: str) -> Dict:
         """
-        Wizard command to teleport to a specific room number
-        New command not in original game - for wizard convenience
-        Usage: ROOM 21
+        Admin command (config.json "admins"): go to a room by its number.
+        Not in CAVE. Usage: ROOM 21
         """
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can use this command!"}
         
         # Parse room number
         if not room_number:
@@ -1757,37 +1514,16 @@ Stamina limit is {player.max_stamina}"""
             "portcullis_lowered": True
         }
 
-    async def activity(self, player: Player, level_str: str) -> Dict:
-        """
-        Set CCM activity level (Wizard-only)
-        Based on line 2550/2820: IFC$="ACTIVITY"ANDGPROCGA
-        PROCGA: PRINT"Enter CCM activity (0-9) ";:A$=FNG:IFA$<"0"ORA$>"9"PRINT;?&A00:ENDPROC
-        Line 2850: PRINTA$:?&A00=VALA$:PROCA(&A00,&A01):ENDPROC
-        """
-        # Must be a wizard
-        if player.rank != "Wizard":
-            return {"message": "Only wizards can set activity level!"}
-        
-        # Parse level
-        if not level_str:
-            # Show current level if no argument
-            return {"message": f"Current CCM activity: {self.game_state.activity_level}"}
-        
-        try:
-            level = int(level_str)
-        except ValueError:
-            return {"message": f"Current CCM activity: {self.game_state.activity_level}", "beeps": 1}
-        
-        # Validate range (0-9)
-        if level < 0 or level > 9:
-            return {"message": f"Current CCM activity: {self.game_state.activity_level}", "beeps": 1}
-        
-        # Set activity level
-        self.game_state.activity_level = level
-        
-        # No message in original - just silently sets the value
-        return {"message": ""}
-    
+    async def activity(self, player: Player, args: str) -> Dict:
+        """ACTIVITY (PROCGA, line 2820): one key, a digit or else"""
+        async def answer(key: str) -> Dict:
+            if len(key) == 1 and "0" <= key <= "9":
+                self.game_state.activity_level = int(key)               # 2850 PRINTA$:?&A00=VALA$
+                return {"message": key, "append": True}
+            return {"message": str(self.game_state.activity_level), "append": True}   # PRINT;?&A00
+        player.pending_input = answer
+        return {"message": "Enter CCM activity (0-9) ", "inline": True, "single_key": True}
+
     async def setscore(self, player: Player, args: str) -> Dict:
         """
         Set a player's score (Admin-only)
@@ -1917,68 +1653,26 @@ Stamina limit is {player.max_stamina}"""
         }
     
     async def tell(self, player: Player, args: str) -> Dict:
-        """
-        Send a message to a specific player or all players
-        Based on DEFPROCBA (lines 4030-4120)
-        
-        Original logic:
-        4030: PROCG("Sending message to")
-        4030: IFD$="All"ANDNOTGPRINT"Only Wizards can do that!!":VDU7:ENDPROC
-        4060: IFD$="All"T=&900:GOTO4080
-        4070: IFT=&A00ENDPROC
-        4080: PRINT"Enter Message"
-        4080: M$=FNK
-        4080: IFM$=""PRINT"Not Sent":ENDPROC
-        4100: IFT>&A00PRINT"The ";D$;" takes no notice":ENDPROC
-        4110: IFD$="All"?&7700=1:?&7701=?I:?&7702=M$
-        4110: IFD$="All"PROCA(&7700,&77FE):PRINT"Done.":ENDPROC
-        4120: PROCC(1,?(T+8),E$+":"+M$):ENDPROC
-        
-        Format: TELL <player> <message>
-        Example: TELL Bob Hello there!
-        """
-        if not args:
-            return {"message": "TELL who? (Format: TELL <player> <message>)"}
-        
-        # Parse target and message
-        parts = args.split(maxsplit=1)
-        if len(parts) < 2:
-            return {"message": "What message? (Format: TELL <player> <message>)"}
-        
-        target_name = parts[0]
-        message = parts[1]
-        
-        # Check for "All" broadcast (Wizard-only)
-        if target_name.upper() == "ALL":
-            if player.rank != "Wizard":
-                return {"message": "Only Wizards can do that!!", "beeps": 1}
-            
-            # Broadcast to all players
-            return {
-                "message": "Done.",
-                "tell_all": True,
-                "tell_message": f"{player.display_name}:{message}"
-            }
-        
-        # Find target player
-        target_player = self.game_state.get_player(target_name)
-        
-        if not target_player:
-            # Check if it's a creature
-            creatures = self.game_state.creatures.values()
-            for creature in creatures:
-                if target_name.lower() in creature.name.lower():
-                    return {"message": f"The {creature.name} takes no notice"}
-            
-            return {"message": f"Player '{target_name}' not found"}
-        
-        # Send message to specific player
-        return {
-            "message": f"Message sent to {target_player.display_name}",
-            "tell_target": target_player.name,
-            "tell_message": f"{player.display_name}:{message}"
-        }
-    
+        """TELL (PROCBA, line 4030): who on the command line, the message on a line of its own"""
+        D, kind, found, lines, beeps = self.procg(player, "Sending message to", args)
+        def done(extra=None, more_beeps=0, **result):
+            text = "\n".join(lines + ([extra] if extra else []))
+            return {"message": text, "beeps": beeps + more_beeps, **result}
+        if D == "All" and player.rank != "Wizard":
+            return done("Only Wizards can do that!!", 1)                # 4030
+        if D != "All" and kind is None:                                 # 4070
+            return done()
+        async def answer(text: str) -> Dict:
+            if not text:
+                return {"message": "Not Sent"}                          # 4080
+            if kind == 'creature':
+                return {"message": f"The {D} takes no notice"}          # 4100
+            if D == "All":                                              # 4110: the message alone, to everyone
+                return {"message": "Done.", "tell_all": True, "tell_message": text}
+            return {"tell_target": found.name, "tell_message": f"{player.display_name}:{text}"}   # 4120
+        player.pending_input = answer
+        return done("Enter Message", input="text", max=39 if D == "All" else 30)
+
     async def annoy(self, player: Player, target_name: str) -> Dict:
         """
         Annoy a creature (makes it aggressive) or player (sends message)
@@ -2086,55 +1780,25 @@ Stamina limit is {player.max_stamina}"""
         # No message in original - just sets the flag
         return {"message": ""}
     
-    async def lights(self, player: Player, args: str) -> Dict:
+    async def lights(self, player: Player, D: str) -> Dict:
         """
-        Toggle lights on/off in room 12 (Green room)
-        Based on PROC` (lines 2950-2990)
-        
-        Original logic:
-        2270: IF(C$="ON"ORC$="OFF")ANDC$=D$C$="LIGHTS"
-        2280: IF(C$="POWER"ORC$="SWITCH"ORLEFT$(C$,5)="LIGHT")ANDB=12PROC`:ENDPROC
-        2950: IF(D$="On"AND?&A02=0)OR(D$="Off"AND?&A02=1)PRINT"The switch is already in that position"
-        2970: IFD$="On"?&A02=?&A02-1:PROCA(&A02,&A03):?&7700=1:?&7701=I:$&7702="The Lights come ON"
-        2980: IFD$="Off"?&A02=?&A02+1:PROCA(&A02,&A03):?&7700=1:?&7701=I:$&7702="The Lights go OFF"
-        2990: PRINT"I can only switch the lights On or Off"
-        
-        Commands: LIGHTS ON/OFF, POWER ON/OFF, SWITCH ON/OFF
+        The switch in room 12 (PROC`, line 2950). CAVE compares the whole of
+        ?&A02, Staff charges and all, so with the Staff charged the switch can
+        misbehave, as it did
         """
-        # Must be in room 12 (Green room)
-        if player.room_id != 12:
-            return {"message": "There is no light switch here."}
-        
-        # Parse argument (ON or OFF)
-        if not args:
-            return {"message": "I can only switch the lights On or Off"}
-        
-        args_upper = args.upper()
-        
-        # Check if already in that position
-        if args_upper == "ON" and self.game_state.lights_on:
+        gs = self.game_state
+        if (D == "On" and gs.a02 == 0) or (D == "Off" and gs.a02 == 1):
             return {"message": "The switch is already in that position"}
-        
-        if args_upper == "OFF" and not self.game_state.lights_on:
-            return {"message": "The switch is already in that position"}
-        
-        # Toggle lights
-        if args_upper == "ON":
-            self.game_state.lights_on = True
-            broadcast_message = "The Lights come ON"
-        elif args_upper == "OFF":
-            self.game_state.lights_on = False
-            broadcast_message = "The Lights go OFF"
+        if D == "On":
+            gs.a02 = (gs.a02 - 1) & 0xFF
+            text = "The Lights come ON"
+        elif D == "Off":
+            gs.a02 = (gs.a02 + 1) & 0xFF
+            text = "The Lights go OFF"
         else:
             return {"message": "I can only switch the lights On or Off"}
-        
-        # Broadcast to all players
-        return {
-            "message": "",  # No message to the player who flipped the switch
-            "lights_broadcast": broadcast_message,
-            "lights_changed": True
-        }
-    
+        return {"lights_broadcast": text, "lights_changed": True}
+
     async def exorcise(self, player: Player) -> Dict:
         """
         Exorcise ghost (disconnected) players from the game
@@ -2281,7 +1945,7 @@ Stamina limit is {player.max_stamina}"""
         Line 6501: Display room description, exits, objects, creatures
         """
         # Check if player has Crystal Ball (object 12 at &A30)
-        has_crystal_ball = any("crystal" in item.lower() and "ball" in item.lower() for item in player.inventory)
+        has_crystal_ball = player.has("Crystal")
         
         if not has_crystal_ball:
             return {"message": "You stare into your hands."}

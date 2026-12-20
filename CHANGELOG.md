@@ -3,6 +3,10 @@
 * New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape skips it).
 * New: CAVE's own login screen, with its colours, messages and name rules (7 letters at most for new names, no object or creature names).
 * Fixed: The GOING screen is the original's, colours and BASIC prompt included.
+* Fixed: Commands are CAVE's words, tried in CAVE's order, typed under its rules (letters and one space, CTRL-U), with its messages.
+* Fixed: SAY, TELL and ACTIVITY ask for the message or digit on a second prompt.
+* Fixed: Cavers arriving, leaving, vanishing and appearing are announced as in CAVE.
+* Fixed: The Crystal and the Staff have CAVE's names.
 
 # 1.1.0 (2026-01-27)
 

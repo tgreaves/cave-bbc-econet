@@ -520,6 +520,16 @@ body {
 
 /* BBC Micro Teletext Color Classes */
 /* Based on MODE 7 Teletext palette */
+/* Teletext flash: off a quarter of the SAA5050's 1.28 s cycle */
+.teletext-flash {
+    animation: teletext-flash 1.28s steps(1) infinite;
+}
+
+@keyframes teletext-flash {
+    0%, 24.9% { visibility: hidden; }
+    25%, 100% { visibility: visible; }
+}
+
 .teletext-red {
     color: #ff0000;
 }

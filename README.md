@@ -75,114 +75,102 @@ Before the login screen comes everything the original showed while it loaded ove
 - **Interactive Map** - Real-time dungeon map with player position tracking
 
 ### Creatures & AI
-- **21 Creatures** - Dragon, Troll, Spider, Snakes, Goblin, Author, Wizard, etc.
-- **Intelligent AI** - Movement (walk/teleport), targeting, following
-- **Attack Patterns** - Hit, stab, burn, bite, shoot, zap
-- **Mortuary System** - Dead creatures move to room 19
-- **Activity Levels** - Wizard-controlled aggression (0-9)
+- **27 Creatures** - the Dragon, Troll, Author, Spider, snakes, Goblin, Necromancer and more, from CAVE's own DATA
+- **Movement** - they wander, teleport and follow you
+- **Attacks** - they hit, stab, bite, burn or zap
+- **Mortuary** - the dead go to room 19
+- **Activity** - how lively they are (0-9), set by a Wizard
 
 ### Items & Objects
-15 unique items with special properties:
+15 objects:
 - **Weapons**: Stick, Dagger, Knife, Bow, Arrow, Flamethrower
-- **Magic Items**: Crystal Ball, Staff of Merlin, Amulet, Shield, Guardian, Ruby
-- **Consumables**: Vodka, Poison, Medicine
-- **Treasure**: Deposit at bank for points
+- **Magic** (one at a time): Crystal, Amulet, Staff, Shield
+- **Ruby**: helps you TELEPORT
+- **Drinks**: Vodka, Poison, Medicine
+- **Treasure**: DEPOSIT it at the bank for points
 
 ---
 
-## Complete Command Reference (44 Commands)
+## Commands
 
-### Movement (9 commands)
+CAVE's own commands, read as CAVE read them: the first word is the command and the rest names something, as in `GET Dagger`. You type letters and one space, up to 30 characters (the first word comes out in capitals, the second as a name), and CTRL-U starts the line again. A command CAVE doesn't know gets "I don't understand", "Eh?" or "Could you re-phrase that?", and the Wizards' commands mean nothing to anyone else.
+
+### Moving
 ```
-n, north           - Move north
-s, south           - Move south
-e, east            - Move east
-w, west            - Move west
-u, up              - Move up
-d, down            - Move down
-go <direction>     - Alternative movement (e.g., GO NORTH)
-walk <direction>   - Alternative movement (e.g., WALK EAST)
-run <direction>    - Alternative movement (e.g., RUN SOUTH)
+NORTH SOUTH EAST WEST UP DOWN   or N S E W U D
+GO, WALK, RUN <direction>       move, then look again
 ```
 
-### Exploration (2 commands)
+### Looking
 ```
-look, l            - Examine current room
-examine <item>     - Examine an object
-```
-
-### Inventory (3 commands)
-```
-get/take/pickup <item>  - Pick up item (capacity based on rank)
-drop/leave <item>       - Drop item
-inventory, i, inv       - Show inventory
+LOOK                    the room again
+EXAMINE <anything>      "You see nothing special"
+INVENT [<caver>]        what you, or a caver here, are carrying
+SCORE, STATUS           score, stamina and stamina limit
+USERS, CAVERS           who is in CAVE
+VIEW <name>             with the Crystal: what a caver or creature can see
 ```
 
-### Combat (7 commands)
+### Objects
 ```
-hit/attack/fight <target>  - Attack with bare hands/stick (1-6 damage)
-stab <target>              - Attack with dagger/knife (21-30 damage)
-burn <target>              - Attack with flamethrower (51-60 damage)
-shoot <target>             - Shoot with bow + arrow (31-40 damage, arrow consumed)
-zap/staff <target>         - Zap with Staff of Merlin (Wizard-only, 101-140 damage)
-bite <target>              - Bite target (3-6 damage, transfers poison)
-poison <target>            - Poison player with poison item
-```
-
-### Magic & Special (5 commands)
-```
-teleport/tele <target>     - Teleport to object/creature (success based on rank/Ruby)
-charge                     - Charge Staff of Merlin at altar (room 1)
-drink <item>               - Drink vodka/poison/medicine
-lights/power/switch        - Toggle lights in room 12 (Green room)
-view <target>              - Use Crystal Ball to view remote location
+GET, TAKE, LIFT, PICKUP <object> or All
+DROP, THROW <object> or All
+DRINK <Vodka, Poison or Medicine>
+DEPOSIT Treasure        at the bank (room 56), for points
+PULL Rope               rooms 29 and 30: up goes the portcullis until RETURN
+LIGHTS, POWER, SWITCH On or Off    in room 12
+CHARGE Staff            at the altar (room 1)
 ```
 
-### Social & Communication (6 commands)
+### Fighting
+Not in the mortuary (room 19). With no name, the last name you used.
 ```
-say/chat/talk <message>    - Talk to players in room
-hello                      - Broadcast greeting to room
-tell <player> <message>    - Send private message (Wizards can broadcast to all)
-who/players/list           - List all online players
-annoy <target>             - Make creature aggressive or annoy player
-help/commands/?            - Shout for help (broadcasts to all players)
-```
-
-### Game Management (5 commands)
-```
-score/stats/status         - Show score, stamina, rank
-deposit                    - Deposit treasure at bank (room 56) for 20-40 points
-exorcise                   - Remove ghost (disconnected) players
-pull                       - Pull rope to raise portcullis (rooms 29/30)
-quit/exit                  - Save and quit
+HIT, STRIKE, THUMP, PUNCH, KICK <name>   bare hands, or the Stick
+STAB <name>             with the Dagger or Knife
+SHOOT <name>            with the Bow and an Arrow
+BURN <name>             with the Flamethrower
+BITE <name>
+POISON <caver>          with the Poison
+KILL                    "Life is not that simple...try HIT"
 ```
 
-### System (3 commands)
+### Others
 ```
-fast                       - Enable fast mode (Wizard-only, skip graphics/delays)
-slow                       - Disable fast mode
-debug                      - Easter egg command
-```
-
-### Wizard Commands (9 commands)
-```
-wiz                        - Teleport to room 16 (Wizard's domain)
-room <number>              - Teleport to any room number
-summon <target>            - Summon object/creature/player to your location
-deploy <creature>          - Resurrect creature from mortuary to your room
-regen                      - Reset all objects and creatures to initial state
-activity <0-9>             - Set creature activity level (0=passive, 9=max aggression)
-collapse                   - Trigger cave collapse (kills all other players)
-pacify <target>            - Make creature passive (opposite of ANNOY)
-force <target>             - Force another player to execute a command
+SAY, SPEAK, ASK         then the message, to everyone in the room
+TELL <caver>            then the message
+HELLO
+HELP                    everyone hears you calling for help
+ANNOY <name>
+TELEPORT <name>         to a creature or object
+SUMMON <name>           a creature, object or caver to you
+FORCE <caver>           make a caver do a command
+EXORCISE                clear out cavers who have gone (500 points, or a Wizard)
+QUIT                    save and leave
+DEBUG
 ```
 
-### Admin Commands (1 command)
+### Wizards
 ```
-setscore <player> <score>  - Set player's score (updates rank/stamina immediately)
+WIZ                     to the Wizard's domain (room 16)
+ZAP <name>              with the Staff
+FAST, SLOW              no pictures or pauses, and back
+ACTIVITY                then a digit, 0-9
+DEPLOY <creature>       back from the mortuary
+PACIFY <creature>
+REGEN                   the objects put back
+ALIAS <name>            a new name
+COLLAPSE                the cave falls in on everyone else
+TELL All                then a message to everyone
 ```
 
-**Note**: Admin commands require the player to be listed in `config.json` admins list.
+### Admin
+Not in CAVE: for the players listed in `config.json` (see below), typed with digits and spaces.
+```
+ROOM <number>           go to a room
+SETSCORE <caver> <score>
+```
+
+CAVE's END, which left you at BASIC's prompt with your caver still in the cave, is left out.
 
 ---
 
@@ -329,7 +317,8 @@ cave-plus-web/
 │   ├── game_state.py    - Game state management
 │   ├── player.py        - Player class with stats
 │   ├── creature.py      - Creature AI and behavior
-│   ├── commands.py      - Command parser (44 commands)
+│   ├── commands.py      - CAVE's commands (PROCT and the procedures it calls)
+│   ├── cave_data.py     - CAVE's DATA file: its messages, directions, objects and creatures
 │   ├── player_data.py   - Save/load system
 │   └── admin.py         - Admin dashboard backend
 ├── static/

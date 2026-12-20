@@ -265,19 +265,25 @@ class CaveGame {
                 }
             }
             
-            // Update visible command display
-            this.commandDisplay.textContent = this.commandInput.value.toUpperCase();
+            // CAVE's rules for what can be typed (PROCS for a command, FNK for a message)
+            const typed = this.commandInput.value;
+            const adminCommand = this.isAdmin && /^(ROOM|SETSCORE) /i.test(typed);   // not CAVE's: digits and spaces allowed
+            const kept = this.inputMode === 'text' ? CaveGame.fnkCase(typed, this.textMax)
+                : adminCommand ? typed.toUpperCase() : CaveGame.caveCase(typed);
+            if (kept.length < typed.length) this.playBeep(1);   // VDU7: refused
+            this.commandInput.value = kept;
+            this.commandDisplay.textContent = kept;
         });
         
         this.commandInput.addEventListener('keydown', (e) => {
             // Handle single key mode (for FORCE Magic/Strength choice)
-            if (this.singleKeyMode && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            if (this.singleKeyMode && (e.key.length === 1 || e.key === 'Enter') && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 e.preventDefault();
                 console.log('Single key mode: sending key', e.key);
                 // Send single character immediately
                 this.ws.send(JSON.stringify({
                     type: 'command',
-                    command: e.key.toUpperCase()
+                    command: e.key === 'Enter' ? '' : e.key.toUpperCase()
                 }));
                 // Clear single key mode
                 this.singleKeyMode = false;
@@ -289,6 +295,24 @@ class CaveGame {
                 return;
             }
             
+            // CTRL-U: start again (" - OH FORGET IT!!", or FNK's "- FORGET THAT!")
+            if (e.ctrlKey && e.key.toLowerCase() === 'u') {
+                e.preventDefault();
+                if (this.inputMode === 'text') {
+                    this.addMessage(`${this.commandInput.value}- FORGET THAT!`, 'normal');
+                } else {
+                    this.addMessage(`${this.promptElement.textContent}${this.commandInput.value} - OH FORGET IT!!`, 'normal');
+                }
+                this.commandInput.value = '';
+                this.commandDisplay.textContent = '';
+                return;
+            }
+            // DELETE with nothing to delete: the bell
+            if (e.key === 'Backspace' && !this.commandInput.value) {
+                e.preventDefault();
+                this.playBeep(1);
+                return;
+            }
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.sendCommand();
@@ -563,6 +587,7 @@ class CaveGame {
                 break;
                 
             case 'welcome':
+                this.isAdmin = !!data.admin;
                 this.showGame();
                 this.addMessage(data.message, 'system');
                 // Show player list or "only caver" message
@@ -578,7 +603,7 @@ class CaveGame {
                     ...data.room,
                     creatures: data.creatures || []
                 };
-                this.updateRoom(roomData, data.players, data.objects);
+                this.updateRoom(roomData);
                 this.updatePlayer(data.player);
                 break;
                 
@@ -592,6 +617,13 @@ class CaveGame {
                     this.playBeep(beeps);
                 }
                 
+                // ACTIVITY's prompt stays on the line, and the key joins it
+                if (data.inline) {
+                    this.addInlinePrompt(text);
+                } else if (data.append) {
+                    this.addInlinePrompt(text);
+                    this.messageLog.insertBefore(document.createTextNode('\n'), this.promptElement);
+                } else
                 // Check if there's a separate status message (for commands like BURN, SHOOT, STAB)
                 if (data.status_message) {
                     // Main message goes to main window
@@ -604,6 +636,14 @@ class CaveGame {
                 } else {
                     // Other messages go to main scrolling log
                     this.addMessage(text, style);
+                }
+                
+                // A second prompt: the next line follows FNK's rules, with no "*" in front
+                if (data.input === 'text') {
+                    this.inputMode = 'text';
+                    this.textMax = data.max || 30;
+                    this.normalPrompt = this.promptElement.textContent;
+                    this.promptElement.textContent = '';
                 }
                 
                 // Handle inline prompt (for FORCE command)
@@ -668,33 +708,9 @@ class CaveGame {
         }
     }
     
-    updateRoom(room, players, objects) {
-        // Build room description (matching BBC Micro - no room number)
-        let desc = room.description;
-        
-        // Add objects (one per line with A/An)
-        if (objects && objects.length > 0) {
-            desc += '\n';
-            for (const obj of objects) {
-                desc += `\n${this.addArticle(obj)} is here.`;
-            }
-        }
-        
-        // Add creatures (one per line with A/An)
-        if (room.creatures && room.creatures.length > 0) {
-            desc += '\n';
-            for (const creature of room.creatures) {
-                desc += `\n${this.addArticle(creature.name)} is here.`;
-            }
-        }
-        
-        // Add players (one per line)
-        if (players && players.length > 0) {
-            desc += '\n';
-            for (const playerName of players) {
-                desc += `\n${playerName} is here`;
-            }
-        }
+    updateRoom(room) {
+        // The server builds the room's text as CAVE's PROCK printed it
+        const desc = room.text || '';
         
         // Display room text (scrolls up)
         this.addMessage(desc, 'normal');
@@ -765,7 +781,7 @@ class CaveGame {
         }
         
         // Display all messages
-        this.statusMessagesElement.textContent = this.statusMessages.join('\n');
+        this.statusMessagesElement.innerHTML = this.statusMessages.map((m) => CaveGame.teletextHtml(m)).join('\n');
         
         // Auto-scroll to bottom
         this.statusMessagesElement.scrollTop = this.statusMessagesElement.scrollHeight;
@@ -824,7 +840,9 @@ class CaveGame {
             span.className = `msg-${style}`;
             
             // Use innerHTML if the entire message has color markup, otherwise use textContent
-            if (hasColorMarkup) {
+            if (/[\u0080-\u009f]/.test(line)) {
+                span.innerHTML = CaveGame.teletextHtml(line);
+            } else if (hasColorMarkup) {
                 // Use innerHTML for colored text
                 span.innerHTML = line;
             } else {
@@ -910,12 +928,23 @@ class CaveGame {
             return;
         }
         
-        if (!command) {
+        if (this.inputMode === 'text') {
+            // FNK's line: as typed, even when empty ("Not Sent")
+            const text = this.commandInput.value;
+            this.addMessage(text, 'normal');
+            this.inputMode = 'command';
+            this.promptElement.textContent = this.normalPrompt || '*';
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.ws.send(JSON.stringify({ command: text }));
+            }
+            this.commandInput.value = '';
+            this.commandDisplay.textContent = '';
             return;
         }
         
-        // BBC Micro behavior: ensure command is uppercase
-        command = command.toUpperCase();
+        if (!command) {
+            return;
+        }
         console.log('Sending command:', command); // Debug log
         
         // Add to history
@@ -1307,6 +1336,58 @@ class CaveGame {
         }
     }
 }
+
+// CAVE's line editor (PROCS, lines 1880-2020): letters and one space, the
+// first word in capitals, then a capital and small letters, 30 at most
+CaveGame.caveCase = function (typed) {
+    let out = '';
+    for (const ch of typed) {
+        if (ch === ' ') {
+            if (out && !out.includes(' ')) out += ' ';
+            continue;
+        }
+        if (!/^[A-Za-z]$/.test(ch) || out.length >= 30) continue;
+        if (!out.includes(' ')) out += ch.toUpperCase();
+        else if (out.indexOf(' ') < out.length - 1) out += ch.toLowerCase();
+        else out += ch.toUpperCase();
+    }
+    return out;
+};
+
+// FNK (line 4280): any printable character, up to the limit
+CaveGame.fnkCase = function (typed, max) {
+    return Array.from(typed).filter((ch) => ch >= ' ' && ch <= '~').join('').slice(0, max);
+};
+
+// One MODE 7 line with its control codes (CHR$128-159): each takes a cell,
+// shown as a space; colours, flashing and double height run to the line's end
+CaveGame.teletextHtml = function (line) {
+    const colours = { 1: 'red', 2: 'green', 3: 'yellow', 4: 'blue', 5: 'magenta', 6: 'cyan', 7: 'white' };
+    const escape = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let colour = null, flash = false, double = false, out = '', run = '';
+    const flush = () => {
+        if (!run) return;
+        const classes = [colour && `teletext-${colour}`, flash && 'teletext-flash'].filter(Boolean).join(' ');
+        out += classes ? `<span class="${classes}">${escape(run)}</span>` : escape(run);
+        run = '';
+    };
+    for (const ch of line) {
+        const c = ch.charCodeAt(0);
+        if (c >= 0x80 && c <= 0x9f) {
+            const code = c & 0x1f;
+            run += ' ';
+            flush();
+            if (code >= 1 && code <= 7) colour = colours[code];
+            else if (code === 8) flash = true;
+            else if (code === 9) flash = false;
+            else if (code === 13) double = true;
+        } else {
+            run += ch;
+        }
+    }
+    flush();
+    return double ? `<span class="double-height">${out}</span>` : out;
+};
 
 // Initialize game when page loads
 document.addEventListener('DOMContentLoaded', () => {

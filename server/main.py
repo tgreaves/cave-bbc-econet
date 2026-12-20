@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 import uvicorn
 
+import random
+import cave_data
 from game_state import GameState
 from player import Player
 from commands import CommandParser
@@ -43,19 +45,9 @@ config = load_config()
 # CAVE's name rules (lines 340-400): FNB keeps the letters only, in capitals;
 # the names of the objects and creatures (A$ in its DATA file) are refused
 # ("Try Again"), as are ALL and QUIT; and a new name may have 7 letters at most
-def fnb(text: str) -> str:
-    return ''.join(c for c in text.upper() if 'A' <= c <= 'Z')
+fnb = cave_data.fnb
 
-def load_thing_names():
-    data_file = Path(__file__).parent.parent / "static" / "intro" / "data"
-    try:
-        strings = data_file.read_bytes().decode("latin-1").split("\r")
-        return {fnb(strings[21 + 2 * t]) for t in range(42)}
-    except (OSError, IndexError) as e:
-        print(f"⚠️  Could not read object names from {data_file}: {e}")
-        return set()
-
-RESERVED_NAMES = load_thing_names() | {"ALL", "QUIT"}
+RESERVED_NAMES = {fnb(n) for n in cave_data.NAMES} | {"ALL", "QUIT"}
 MAX_NEW_NAME = 7
 
 # Create command parser with config
@@ -508,7 +500,8 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
             "message": "Reconnected! You are still in the cave.",
             "player_list": "",  # No player list on reconnect
             "player": player.to_dict(),
-            "new_player": False
+            "new_player": False,
+            "admin": player.name in config.get("admins", [])
         })
         
         # Announce to room
@@ -609,6 +602,9 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         # Create player object
         player = Player(player_name, websocket, saved_data)
         player.password_hash = saved_data['password_hash']  # Store for saving later
+        # A station number, as the Econet gave each machine (USERS shows it to a Wizard)
+        used = {getattr(p, 'station', 0) for p in game_state.players.values()}
+        player.station = next(n for n in range(1, 255) if n not in used)
         game_state.add_player(player)
         active_connections[player_name] = websocket
         
@@ -658,7 +654,8 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
             "message": welcome_msg,
             "player_list": player_list_msg,
             "player": player.to_dict(),
-            "new_player": is_new_player
+            "new_player": is_new_player,
+            "admin": player.name in config.get("admins", [])
         })
         
         # Line 890: PRINT"Your stamina is ";INTD
@@ -826,7 +823,8 @@ async def handle_command(player: Player, data: dict):
     """Handle a command from a player"""
     command = data.get("command", "").strip()
     
-    if not command:
+    # An empty line still answers a second prompt (SAY's message: "Not Sent")
+    if not command and not getattr(player, "pending_input", None):
         return
     
     # Handle FORCE command interactive states
@@ -1187,6 +1185,11 @@ async def handle_command(player: Player, data: dict):
             # Add inline prompt if present (for FORCE command)
             if result.get("inline_prompt"):
                 message_data["inline_prompt"] = result["inline_prompt"]
+            # Second prompts: a line in FNK's rules, or one key (FNG); text that
+            # stays on the line, or joins the one before
+            for key in ("input", "max", "single_key", "inline", "append"):
+                if result.get(key):
+                    message_data[key] = result[key]
             
             await send_to_player(player, message_data)
     
@@ -1215,18 +1218,24 @@ async def handle_command(player: Player, data: dict):
         if result.get("old_room") and result["old_room"] != player.room_id:
             await broadcast_to_room(result["old_room"], {
                 "type": "message",
-                "text": f"{player.display_name} left {result.get('direction', '')}.",
-                "style": "action"
+                "text": f"{player.display_name} has just left.",
+                "style": "action",
+                "beeps": 1
             })
         
         # Announce to new room (only if different from old room)
         if result.get("old_room") != player.room_id:
             await broadcast_to_room(player.room_id, {
                 "type": "message",
-                "text": f"{player.display_name} arrived.",
-                "style": "action"
+                "text": f"{player.display_name} has arrived.",
+                "style": "action",
+                "beeps": 1
             }, exclude=player.name)
     
+    # GO, WALK and RUN show the room again even when they don't move (line 2290)
+    if result.get("look_after"):
+        await send_room_update(player)
+
     # Update room if player teleported (WIZ, TELEPORT, ROOM commands)
     if result.get("room_changed"):
         await send_room_update(player)
@@ -1235,16 +1244,18 @@ async def handle_command(player: Player, data: dict):
         if result.get("teleport") and result.get("old_room") and result["old_room"] != player.room_id:
             await broadcast_to_room(result["old_room"], {
                 "type": "message",
-                "text": f"{player.display_name} vanishes!",
-                "style": "action"
+                "text": vanish_text(player),
+                "style": "action",
+                "beeps": 1
             })
         
         # Announce to new room if teleport flag is set
         if result.get("teleport") and result.get("old_room") != player.room_id:
             await broadcast_to_room(player.room_id, {
                 "type": "message",
-                "text": f"{player.display_name} appears!",
-                "style": "action"
+                "text": appear_text(player),
+                "style": "action",
+                "beeps": 1
             }, exclude=player.name)
     
     # Broadcast to all players (HELP command - BBC Micro PROCA(&7700,&77FE))
@@ -1263,12 +1274,13 @@ async def handle_command(player: Player, data: dict):
         if result.get("broadcast_raw"):
             broadcast_text = f"{player.display_name} {result['broadcast']}"
         else:
-            broadcast_text = f"{player.display_name} says: {result['broadcast']}"
+            broadcast_text = f"{player.display_name}: {result['broadcast']}"   # PROCHA: E$+": "+M$
         
         await broadcast_to_room(player.room_id, {
             "type": "message",
             "text": broadcast_text,
-            "style": "action"  # Changed to action so it goes to status area
+            "style": "action",
+            "beeps": 1
         }, exclude=player.name)
     
     # Handle TELL messages (line 4120: PROCC(1,?(T+8),E$+":"+M$))
@@ -1278,7 +1290,8 @@ async def handle_command(player: Player, data: dict):
         await broadcast_to_all({
             "type": "message",
             "text": message_text,
-            "style": "combat"  # PROCC type 1 = status area
+            "style": "combat",  # PROCC type 1 = status area
+            "beeps": 1
         })
     elif result.get("tell_target"):
         # Send to specific player
@@ -1289,7 +1302,8 @@ async def handle_command(player: Player, data: dict):
             await send_to_player(target_player, {
                 "type": "message",
                 "text": message_text,
-                "style": "combat"  # PROCC type 1 = status area (appears in status window)
+                "style": "combat",  # PROCC type 1 = status area (appears in status window)
+                "beeps": 1
             })
     
     # Handle ANNOY messages (line 3640: PROCC(1,?(T+8),E$+" is ANNOYing you!"))
@@ -1310,7 +1324,8 @@ async def handle_command(player: Player, data: dict):
         await broadcast_to_all({
             "type": "message",
             "text": result.get("lights_broadcast"),
-            "style": "action"  # Status area
+            "style": "action",
+            "beeps": 1
         })
         
         # Refresh room display for all players (lighting changed)
@@ -1548,90 +1563,37 @@ async def handle_command(player: Player, data: dict):
 
 async def send_room_update(player: Player):
     """
-    Send complete room state to player
-    Checks lighting state (BBC Micro line 1060):
-    - If lights OFF AND player doesn't have Crystal Ball: show "It is too dark to see"
-    - Otherwise: show normal room description
+    PROCK (lines 1010-1190): the room, as command_parser.room_text puts it.
+    The room's file comes off the disc only when the room has changed (1030)
     """
     room = game_state.get_room(player.room_id)
-    
     if not room:
         return
-    
-    # Send disk activity notification (loading room data from disk)
-    await send_to_player(player, {
-        "type": "disk_activity",
-        "operation": "read"
-    })
-    
-    # Simulate disk read delay (room data loading)
-    import asyncio
-    await asyncio.sleep(0.15)  # Short delay for room loading
-    
-    # Check lighting (BBC Micro line 1060)
-    # Show room if: lights_on OR player has Crystal Ball
-    has_crystal_ball = any("crystal" in item.lower() and "ball" in item.lower() for item in player.inventory)
-    
-    if not game_state.lights_on and not has_crystal_ball:
-        # Too dark to see - send minimal room info
-        await send_to_player(player, {
-            "type": "room",
-            "room": {
-                "id": room["id"],
-                "name": room.get("name", f"Room {room['id']}"),
-                "description": "It is too dark to see",
-                "exits": room["exits"],
-                "has_graphic": False,  # No graphics in darkness
-                "graphic_url": None
-            },
-            "players": [],  # Can't see other players in darkness
-            "objects": [],  # Can't see objects in darkness
-            "creatures": [],  # Can't see creatures in darkness
-            "player": player.to_dict()
-        })
-        return
-    
-    # Normal room display (lights on or has Crystal Ball)
-    # Get other players in room
-    other_players = [
-        p.name for p in game_state.get_players_in_room(player.room_id)
-        if p.name != player.name
-    ]
-    
-    # Get objects in room
-    objects = game_state.get_objects_in_room(player.room_id)
-    
-    # Get creatures in room
-    creatures = game_state.get_creatures_in_room(player.room_id)
-    creature_data = [c.to_dict() for c in creatures]
-    
-    # Add portcullis status for rooms 29 and 30 (BBC Micro line 1300)
-    # Status appears AFTER the room description
-    description = room["description"]
-    if player.room_id in [29, 30]:
-        portcullis_status = "UP" if game_state.portcullis_up else "DOWN"
-        description = f"{description}\n\nThe Portcullis is {portcullis_status}"
-    
-    # Check fast mode (BBC Micro line 1080: IFjORn=B n=B:ENDPROC)
-    # When fast mode is enabled (j=TRUE), skip graphics display
-    has_graphic = room["id"] in game_state.rooms_with_graphics and not player.fast_mode
-    graphic_url = f"/graphics/room_{room['id']}.png" if has_graphic else None
-    
+    if getattr(player, "loaded_room", None) != player.room_id:
+        player.loaded_room = player.room_id
+        await send_to_player(player, {"type": "disk_activity", "operation": "read"})
+        await asyncio.sleep(0.15)
+    lit = game_state.lights_on or player.has("Crystal")
+    has_graphic = lit and room["id"] in game_state.rooms_with_graphics and not player.fast_mode
     await send_to_player(player, {
         "type": "room",
         "room": {
             "id": room["id"],
-            "name": room.get("name", f"Room {room['id']}"),
-            "description": description,
+            "text": command_parser.room_text(player),
             "exits": room["exits"],
             "has_graphic": has_graphic,
-            "graphic_url": graphic_url
+            "graphic_url": f"/graphics/room_{room['id']}.png" if has_graphic else None,
         },
-        "players": other_players,
-        "objects": objects,
-        "creatures": creature_data,
-        "player": player.to_dict()
+        "player": player.to_dict(),
     })
+
+def vanish_text(player: Player) -> str:
+    """PROCY (1770): E$+" "+C$(RND(3))+"s "+LEFT$(O$,LENO$*(RND(2)-1)), O$=" into thin air" """
+    return f"{player.display_name} {random.choice(cave_data.VANISHES)}s " + random.choice(["", " into thin air"])
+
+def appear_text(player: Player) -> str:
+    """PROCY (1770): E$+" "+F$(RND(3))+"s from thin air" """
+    return f"{player.display_name} {random.choice(cave_data.APPEARS)}s from thin air"
 
 async def send_to_player(player: Player, message: dict):
     """Send a message to a specific player"""

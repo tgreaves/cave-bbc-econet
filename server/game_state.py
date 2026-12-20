@@ -82,7 +82,9 @@ class GameState:
         
         # Light switch state (BBC Micro: ?&A02 bit 0: 0=ON, 1=OFF)
         # Default is ON (True = lights are on)
-        self.lights_on = True
+        # ?&A02, shared by every station: bit 0 set = lights OFF, bits 1-3 the
+        # Staff's charges. CAVE treats it as one number (PROC`, FNH, PROCf)
+        self.a02 = 0
         
         # Portcullis state (BBC Micro: ?&A03: 0=DOWN, 1=UP)
         # Default is DOWN (False = portcullis is down)
@@ -90,7 +92,6 @@ class GameState:
         
         # Staff of Merlin charges (BBC Micro: ?&A04)
         # Default is 0 charges
-        self.staff_charges = 0
         
     async def initialize(self):
         """Load game data"""
@@ -185,8 +186,8 @@ class GameState:
         # This places objects in random rooms excluding wizard's domain (16-20)
         random_objects = [
             "Shield",          # Object 11 (was incorrectly labeled "Crystal")
-            "Crystal Ball",    # Object 12 (was incorrectly labeled "Staff")
-            "Staff of Merlin", # Object 13 (was incorrectly labeled "Amulet")
+            "Crystal",         # Object 12 (CAVE's name: the crystal ball)
+            "Staff",           # Object 13 (CAVE's name: the Staff of Merlin)
             "Amulet",          # Object 14 (was incorrectly labeled "Treasure")
             "Treasure",        # Object 15 (was incorrectly labeled "Guardian")
         ]
@@ -305,6 +306,22 @@ class GameState:
         
         return None
     
+    @property
+    def lights_on(self) -> bool:
+        return (self.a02 & 1) == 0
+
+    @lights_on.setter
+    def lights_on(self, on: bool):
+        self.a02 = (self.a02 & ~1) | (0 if on else 1)
+
+    @property
+    def staff_charges(self) -> int:
+        return (self.a02 >> 1) & 7
+
+    @staff_charges.setter
+    def staff_charges(self, n: int):
+        self.a02 = (self.a02 & ~0x0E) | ((max(0, min(7, n)) & 7) << 1)
+
     def get_room(self, room_id: int) -> Optional[dict]:
         """
         Get room data with dynamic exits based on portcullis state
@@ -518,7 +535,7 @@ class GameState:
     async def player_attack_creature(self, player: Player, creature: Creature, weapon: Optional[str] = None) -> Dict:
         """Player attacks a creature"""
         # Calculate damage based on weapon
-        if weapon and "staff" in weapon.lower():
+        if weapon == "Staff":
             # BBC Micro line 5000: RND(40)+100 = 101-140 damage
             total_damage = random.randint(101, 140)
         elif weapon and "flamethrower" in weapon.lower():

@@ -193,11 +193,9 @@ class Player:
         """
         Check if an item is a magic item
         BBC Micro line 40: Hh$="CrystalAmuletStaffShieldGuardian"
-        Magic items: Crystal Ball, Amulet, Staff of Merlin, Shield, Guardian
+        Magic items: Crystal, Amulet, Staff, Shield, Guardian
         """
-        item_lower = item.lower()
-        magic_items = ["crystal", "amulet", "staff", "shield", "guardian"]
-        return any(magic in item_lower for magic in magic_items)
+        return bool(item) and item in "CrystalAmuletStaffShieldGuardian"   # INSTR(Hh$,D$)<>0
     
     def has_item(self, item: str):
         """Check if player has an item"""
@@ -254,7 +252,11 @@ class Player:
     
     def has_staff(self) -> bool:
         """Check if player has the Staff of Merlin"""
-        return any("staff" in item.lower() and "merlin" in item.lower() for item in self.inventory)
+        return self.has("Staff")
+
+    def has(self, name: str) -> bool:
+        """Carrying the object called exactly this (CAVE's A$ names)"""
+        return name in self.inventory
     
     def drink_vodka(self) -> dict:
         """
