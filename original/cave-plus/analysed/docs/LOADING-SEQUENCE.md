@@ -41,6 +41,10 @@ Every re-prompt prints below the last, so the screen fills as it goes.
 - **T** at the question: `CHAIN"TOWER"` fails with "Not found", and CHEADER's `ON ERROR ee=-1:GOTO 140` carries on into MODE 2 with `ee` set. Once `SCENE` is in, line 250 calls `PROCerr`: "Rubble is falling", blue rubble fills the doorway from the bottom up, "and the ENTRANCE is now blocked...", `*BYE`. TOWER was presumably another game on the same network. The web version shows this too, and starts again from the banner when a key is pressed.
 - **Escape** was disabled (`*FX 200 3`). In the web version it skips to the login screen.
 
+### Leaving: GOING
+
+QUIT (or QUIT as a name at the login) runs `*GOING`, machine code in `Going` (`Going.asm` has the disassembly). It resets the function keys 512 times over, which keeps the old screen up for 0.69 s, then MODE 7, `*BYE` to log off, blanks the start of CAVE in memory so it can't be listed, and copies its own screen in whole: "You have just left.." in cyan, CAVE in red double height, "(C) 1985 XOB Partners." in cyan. Last, `*BASIC`: the OS prints "BASIC" at the top left and BASIC its prompt, ">", two lines down, where the cursor flashes. The station is logged off; the next player logged on and `!BOOT` started it all again. In the web version a key does that.
+
 ## How it was recreated
 
 The programs are translated statement by statement in `static/js/intro.js`, with the BASIC line numbers in its comments. The data all comes from the original files, copied to `static/intro/`: the screens (`SCENE`, `CavM7`), and the strings and `DATA` read out of the tokenised programs. Under the translation is a small model of the BBC: MODE 2 and MODE 7 screen memory, the VDU drivers these programs call (text and graphics cursors, windows, `GCOL` actions, `PLOT`, user-defined characters, the cursor register), the OS sound queue, and the centisecond clock.
@@ -72,7 +76,7 @@ It was checked against the original programs running in [jsbeeb](https://github.
 - The licensee is configurable.
 - The bezel's sound button silences it.
 - The MODE 2 text uses the BBC's own character set (`static/intro/os-font.bin`, from the MOS 1.20 ROM). The MODE 7 text uses the Bedstead font, like the rest of the web version.
-- After the GOING screen, a key starts the sequence again, as logging on again did.
+- After the GOING screen, a key starts the sequence again, as logging on again did. The GOING screen used to say "Press any key to start again..."; the original has only BASIC's prompt.
 - On the login screen: two extra lines under the header, in its colours, credit the web version and give its version.
 - The 7-letter limit is for new names only, so cavers saved with longer names can still log in.
 - CAVE compared only the first four letters of a password, and ignored case and anything that wasn't a letter. The server compares the whole password.

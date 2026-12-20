@@ -1,116 +1,77 @@
-REM ============================================================================
-REM GOING - Exit/Cleanup Routine for CAVE
-REM ============================================================================
-REM This program is executed via *GOING command to exit CAVE gracefully
-REM It contains machine code routines and displays a farewell message
-REM ============================================================================
+; ============================================================================
+; GOING - the farewell screen (*GOING)
+; ============================================================================
+; Machine code, loaded and run at &3000.  CAVE runs it for QUIT (and the
+; name QUIT at its login).  Disassembled from original/cave-plus/original/Going
+; and checked in jsbeeb (see docs/LOADING-SEQUENCE.md).  An earlier version of
+; this file misread several of the calls.
+; ============================================================================
 
-   10 REM Machine code entry points
-   20 REM .0 = Clear screen routine at &3000
-   30 REM 60 = Display message routine at &3060
-   40 REM F0 = Clear memory routine at &30F0
-   50 REM i0 = Copy screen data routine at &3069
-   
-   60 REM Machine code at &3000:
-   70 REM Clear screen and display farewell message
-   80 REM Then execute BYE and BASIC commands
-   
-   90 REM The program contains embedded data:
-  100 REM - "BYE" command (to log off network)
-  110 REM - "BASIC" command (to return to BASIC prompt)
-  120 REM - MODE 7 teletext screen data for farewell message
+&3000   JSR &3010           ; reset the function keys, then MODE 7
+        JSR &302E           ; *BYE
+        JSR &3036           ; blank the page at PAGE
+        JSR &3046           ; the farewell screen
+        JSR &3069           ; *BASIC
+        RTS
 
-REM ============================================================================
-REM MACHINE CODE DISASSEMBLY
-REM ============================================================================
-REM
-REM &3000: Clear screen routine
-REM   LDY #&00        ; Y = 0
-REM   TYA             ; A = 0
-REM   PHA             ; Push A
-REM   LDA #&12        ; VDU 18 (set graphics mode)
-REM   JSR &FFF4       ; OSWRCH
-REM   LDA #&12        ; VDU 18 again
-REM   JSR &FFF4       ; OSWRCH
-REM   PLA             ; Pull A
-REM   TAY             ; Y = A
-REM   INY             ; Y++
-REM   BNE loop        ; Loop until Y wraps to 0
-REM   LDA #&16        ; VDU 22 (MODE command)
-REM   JSR &FFEE       ; OSBYTE
-REM   LDA #&07        ; MODE 7
-REM   JSR &FFEE       ; OSBYTE
-REM   RTS
-REM
-REM &3030: Execute OS command
-REM   LDX #&71        ; Point to command string
-REM   LDY #&30        ; at &3071
-REM   JSR &FFF7       ; OSCLI
-REM   RTS
-REM
-REM &3040: Clear memory routine
-REM   LDA &18         ; Get HIMEM low byte
-REM   STA &71         ; Store in zero page
-REM   LDA #&00        ; A = 0
-REM   STA &70         ; Store in zero page
-REM   LDY #&00        ; Y = 0
-REM   STA (&70),Y     ; Clear memory
-REM   INY             ; Y++
-REM   BNE loop        ; Loop
-REM   RTS
-REM
-REM &3060: Display screen data
-REM   LDA #&12        ; VDU 18
-REM   JSR &FFF4       ; OSWRCH
-REM   LDY #&00        ; Y = 0
-REM   LDA &307B,Y     ; Load screen data
-REM   STA &7C00,Y     ; Store to screen memory
-REM   LDA &317B,Y     ; Load more data
-REM   STA &7D00,Y     ; Store to screen
-REM   LDA &327B,Y     ; Load more data
-REM   STA &7E00,Y     ; Store to screen
-REM   LDA &337B,Y     ; Load more data
-REM   STA &7F00,Y     ; Store to screen
-REM   INY             ; Y++
-REM   BNE loop        ; Loop
-REM   RTS
-REM
-REM &3075: Execute commands
-REM   LDX #&75        ; Point to "BYE" command
-REM   LDY #&30        ; at &3075
-REM   JSR &FFF7       ; OSCLI (execute BYE)
-REM   RTS
+&3010   LDY #&00            ; 256 times over...
+loop    TYA
+        PHA
+        LDA #&12            ; ...OSBYTE &12 (*FX 18: reset the function keys),
+        JSR &FFF4           ;    twice.  It takes 0.69 s: the old screen stays
+        LDA #&12            ;    up meanwhile
+        JSR &FFF4
+        PLA
+        TAY
+        INY
+        BNE loop
+&3023   LDA #&16            ; VDU 22,7: MODE 7
+        JSR &FFEE
+        LDA #&07
+        JSR &FFEE
+        RTS
 
-REM ============================================================================
-REM EMBEDDED DATA
-REM ============================================================================
-REM
-REM &3071: Command strings
-REM   "BYE" + CR      ; Network logoff command
-REM   "BASIC" + CR    ; Return to BASIC
-REM
-REM &307B onwards: MODE 7 teletext screen data
-REM   Contains the farewell message displayed on exit:
-REM
-REM   Line with spaces (padding)
-REM   CHR$134 + "You have just left.."  (Yellow text)
-REM   More padding
-REM   CHR$141 + CHR$129 + "  CAVE"      (Double height, cyan)
-REM   CHR$141 + CHR$129 + "  CAVE"      (Second line of double height)
-REM   More padding
-REM   CHR$134 + CHR$168 + "(C)" + CHR$169 + " 1985 XOB Partners."
-REM   (Yellow text with flashing copyright symbol)
+&302E   LDX #&71            ; OSCLI "BYE" (at &3071): log off the Econet
+        LDY #&30
+        JSR &FFF7
+        RTS
 
-REM ============================================================================
-REM SUMMARY
-REM ============================================================================
-REM When *GOING is executed:
-REM 1. Clears the screen
-REM 2. Switches to MODE 7 (teletext)
-REM 3. Displays farewell message with:
-REM    - "You have just left.."
-REM    - "CAVE" in double-height text
-REM    - "(C) 1985 XOB Partners."
-REM 4. Executes BYE command (logs off Econet)
-REM 5. Returns to BASIC prompt
-REM ============================================================================
+&3036   LDA &18             ; PAGE's high byte
+        STA &71
+        LDA #&00
+        STA &70
+        LDY #&00
+loop2   STA (&70),Y         ; zero the 256 bytes at PAGE: the start of CAVE,
+        INY                 ; so it can't be listed or run again
+        BNE loop2
+        RTS
+
+&3046   LDA #&12            ; OSBYTE &12 once more
+        JSR &FFF4
+        LDY #&00
+loop3   LDA &307B,Y         ; copy the 1K at &307B to the screen at &7C00
+        STA &7C00,Y
+        LDA &317B,Y
+        STA &7D00,Y
+        LDA &327B,Y
+        STA &7E00,Y
+        LDA &337B,Y
+        STA &7F00,Y
+        INY
+        BNE loop3
+        RTS
+
+&3069   LDX #&75            ; OSCLI "BASIC" (at &3075): enter BASIC.  The OS
+        LDY #&30            ; prints the ROM's title, "BASIC", at the top left,
+        JSR &FFF7           ; and BASIC its prompt, ">", two lines down
+        RTS
+
+&3071   EQUS "BYE",13
+&3075   EQUS "BASIC",13
+
+&307B   ; The screen (1K, the last 24 bytes off the bottom):
+        ;   row 7,  col 9:  {cyan} You have just left..
+        ;   row 9,  col 14: {double}{red}  CAVE
+        ;   row 10, col 14: {double}{red}  CAVE      (the lower half)
+        ;   row 12, col 8:  {cyan} (C) 1985 XOB Partners.
+        ; The text is stored with bit 7 set, which teletext ignores.

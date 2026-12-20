@@ -1157,17 +1157,38 @@ class CaveGame {
         }
     }
     
-    showGoing() {
+    // *GOING (static/js/intro.js), then logging on again starts the sequence again
+    async showGoing() {
+        const introScreen = document.getElementById('intro-screen');
+        const canvas = document.getElementById('intro-canvas');
+        if (window.CaveIntro && introScreen && canvas) {
+            this.loginInputEnabled = false;
+            this.loginScreen.classList.remove('active');
+            this.gameScreen.classList.remove('active');
+            introScreen.classList.add('active');
+            try {
+                await window.CaveIntro.goodbye(canvas, { soundEnabled: () => this.soundEnabled });
+            } catch (e) {
+                console.error('GOING screen failed:', e);
+            }
+            introScreen.classList.remove('active');
+            return this.runIntro();
+        }
+        this.showPlainGoing();
+    }
+
+    // Without static/js/intro.js: GOING's screen in HTML
+    showPlainGoing() {
         // Display the GOING farewell screen (matching BBC Micro assembly code)
         // CHR$134 = Yellow, CHR$141 = Double height, CHR$129 = Cyan
         this.loginDisplay.innerHTML = `
 
 
-<span style="color: #ffff00;">You have just left..</span>
+<span style="color: #00ffff;">You have just left..</span>
 
-<span class="double-height" style="color: #00ffff;">  CAVE</span>
+<span class="double-height" style="color: #ff0000;">  CAVE</span>
 
-<span style="color: #ffff00;">(C) 1985 XOB Partners.</span>
+<span style="color: #00ffff;">(C) 1985 XOB Partners.</span>
 
 
 <span style="color: #ffffff;">Press any key to start again...</span>`;

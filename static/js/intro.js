@@ -50,7 +50,7 @@
 
     const SOUND_QUEUE = 5;   // notes a channel holds before SOUND waits
 
-    const FILES = ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'data', 'os-font.bin'];
+    const FILES = ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'data', 'Going', 'os-font.bin'];
 
     // ------------------------------------------------------------------
     // Tokenised BBC BASIC
@@ -1039,6 +1039,27 @@
         await b.stmt();                                    // 320 CLS: the login screen takes over
     }
 
+    /**
+     * *GOING: the farewell screen. Going is machine code, loaded at &3000,
+     * whose first bytes call five routines in turn (&3010, &302E, &3036,
+     * &3046, &3069). Its screen is the 1K at &307B. Timings from jsbeeb.
+     */
+    async function going(b, P) {
+        const code = P.Going;
+        await b.load(code);                                // *GOING runs it off the network
+        await b.stmt(69);                                  // &3010: OSBYTE &12 (function keys reset), 512 times
+        b.vdu(22, 7); await b.stmt();                      // &3023: VDU 22,7
+        await b.stmt(NET.latency);                         // &302E: OSCLI "BYE", off the network
+        await b.stmt(0.3);                                 // &3036: blanks the page at PAGE: no listing CAVE afterwards
+        b.memory.set(code.subarray(0x7b, 0x7b + 1024), MODE7_SCREEN - SCREEN);   // &3046: OSBYTE &12, its screen to &7C00
+        b.dirty = true;
+        await b.stmt(1);
+        await b.printText('BASIC');                        // &3069: OSCLI "BASIC": the OS prints the ROM's title,
+        b.vdu(0); b.newline(); b.newline();                //   and BASIC its prompt
+        await b.printText('>');
+        await b.stmt();
+    }
+
     // FNB (6110): the letters only, in capitals
     function fnb(text) {
         let out = '';
@@ -1152,6 +1173,7 @@
         P.CavM7 = raw.CavM7;
         P.SCENE = raw.SCENE;
         P.data = raw.data;
+        P.Going = raw.Going;
         P.font = raw['os-font.bin'];
         return P;
     }
@@ -1411,11 +1433,36 @@
         }
     }
 
+    /** The GOING screen on `canvas`, until a key is pressed */
+    async function goodbye(canvas, { base = '/static/intro/', soundEnabled = () => true } = {}) {
+        const P = await fetchFiles(base);
+        const clock = new Clock();
+        const audio = new AudioOutput(clock, soundEnabled);
+        const beeb = new Beeb(clock, new SoundQueue(clock, audio), P.font);
+        const display = new Display(canvas, beeb, clock);
+        await (document.fonts ? document.fonts.load('20px Bedstead') : Promise.resolve());
+        const onKey = (event) => {
+            const code = bbcKey(event);
+            if (code !== null || event.key === 'Escape') { event.preventDefault(); clock.press(code ?? 27); }
+        };
+        document.addEventListener('keydown', onKey, true);
+        try {
+            await going(beeb, P);
+            clock.flushKeys();
+            await clock.get();                             // logged off at BASIC's prompt: a key logs on again
+        } finally {
+            audio.close(0);
+            document.removeEventListener('keydown', onKey, true);
+            display.stop();
+        }
+    }
+
     const CaveIntro = {
         play,
+        goodbye,
         // For the tests: the machine without a page
         Clock, Beeb, SoundQueue, parseFiles, runSequence, basicProgram, literals, dataItems, fnb, thingNames, COST, NET, PITCH_PERIOD,
-        stages: { banner, cheader, caveSt, mcCheck, caveStart, caveLogin },
+        stages: { banner, cheader, caveSt, mcCheck, caveStart, caveLogin, going },
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = CaveIntro;
     else global.CaveIntro = CaveIntro;

@@ -2,6 +2,7 @@
 
 * New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape skips it).
 * New: CAVE's own login screen, with its colours, messages and name rules (7 letters at most for new names, no object or creature names).
+* Fixed: The GOING screen is the original's, colours and BASIC prompt included.
 
 # 1.1.0 (2026-01-27)
 
