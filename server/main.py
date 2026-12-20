@@ -40,6 +40,24 @@ def load_config():
 
 config = load_config()
 
+# CAVE's name rules (lines 340-400): FNB keeps the letters only, in capitals;
+# the names of the objects and creatures (A$ in its DATA file) are refused
+# ("Try Again"), as are ALL and QUIT; and a new name may have 7 letters at most
+def fnb(text: str) -> str:
+    return ''.join(c for c in text.upper() if 'A' <= c <= 'Z')
+
+def load_thing_names():
+    data_file = Path(__file__).parent.parent / "static" / "intro" / "data"
+    try:
+        strings = data_file.read_bytes().decode("latin-1").split("\r")
+        return {fnb(strings[21 + 2 * t]) for t in range(42)}
+    except (OSError, IndexError) as e:
+        print(f"⚠️  Could not read object names from {data_file}: {e}")
+        return set()
+
+RESERVED_NAMES = load_thing_names() | {"ALL", "QUIT"}
+MAX_NEW_NAME = 7
+
 # Create command parser with config
 command_parser = CommandParser(game_state, config)
 
@@ -432,17 +450,19 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
     """WebSocket endpoint for player connections"""
     await websocket.accept()
     
-    # Apply BBC Micro name processing (FNB function):
-    # 1. Convert to uppercase
-    # 2. Keep only letters (remove spaces, numbers, special chars)
-    player_name = ''.join(c.upper() for c in player_name if c.isalpha())
-    
-    # Validate player name
-    if not player_name or len(player_name) < 2 or len(player_name) > 20:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Player name must be 2-20 characters"
-        })
+    from player_data import player_exists
+
+    # CAVE's name rules (see RESERVED_NAMES)
+    player_name = fnb(player_name)
+    refusal = None
+    if not player_name or len(player_name) > 20:
+        refusal = ("bad_name", "That name will not do")
+    elif player_name in RESERVED_NAMES:
+        refusal = ("try_again", "Try Again")
+    elif len(player_name) > MAX_NEW_NAME and not player_exists(player_name) and player_name not in game_state.players:
+        refusal = ("too_long", "Please call yourself something smaller!")
+    if refusal:
+        await websocket.send_json({"type": "error", "code": refusal[0], "message": refusal[1]})
         await websocket.close()
         return
     
@@ -459,6 +479,7 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         except:
             await websocket.send_json({
                 "type": "error",
+                "code": "auth_failed",
                 "message": "Authentication failed"
             })
             await websocket.close()
@@ -469,6 +490,7 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         if not hasattr(existing_player, 'password_hash') or not verify_password(password, existing_player.password_hash):
             await websocket.send_json({
                 "type": "error",
+                "code": "wrong_password",
                 "message": f"Sorry, I know someone called {player_name} and that is not the password."
             })
             await websocket.close()
@@ -503,7 +525,8 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         # Player is already connected (not disconnected)
         await websocket.send_json({
             "type": "error",
-            "message": f"Name '{player_name}' is already logged in"
+            "code": "already_in",
+            "message": f"{player_name} is in CAVE already"
         })
         await websocket.close()
         return
@@ -516,6 +539,7 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         except:
             await websocket.send_json({
                 "type": "error",
+                "code": "auth_failed",
                 "message": "Authentication failed"
             })
             await websocket.close()
@@ -524,7 +548,8 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
         if not password or len(password) < 4:
             await websocket.send_json({
                 "type": "error",
-                "message": "Password must be at least 4 characters"
+                "code": "short_password",
+                "message": "That is too short !"
             })
             await websocket.close()
             return
@@ -547,6 +572,7 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
             if result is None:
                 await websocket.send_json({
                     "type": "error",
+                    "code": "wrong_password",
                     "message": f"Sorry, I know someone called {player_name} and that is not the password."
                 })
                 await websocket.close()
@@ -571,7 +597,8 @@ async def websocket_endpoint(websocket: WebSocket, player_name: str):
             if not success:
                 await websocket.send_json({
                     "type": "error",
-                    "message": "Failed to create player account. Please try again."
+                    "code": "save_failed",
+                    "message": "Fail(F)"
                 })
                 await websocket.close()
                 return
@@ -1665,6 +1692,13 @@ async def get_config():
         "version": config.get("version", "1.1.0"),
         "intro_licensee": config.get("intro_licensee", "cave.extricate.org")
     }
+
+@app.get("/api/name-check/{name}")
+async def name_check(name: str):
+    """Whether a caver of this name is saved: CAVE's 7-letter limit is for new names only"""
+    from player_data import player_exists
+    name = fnb(name)
+    return {"exists": bool(name) and (player_exists(name) or name in game_state.players)}
 
 @app.get("/")
 async def root():

@@ -14,16 +14,32 @@ What a player saw on the Econet between `!BOOT` and CAVE asking for their name, 
 | 6 | `CaveSt` | `*LOAD CAVM7 7C00`: the teletext title screen (dripping rock, a goblin, "Cave", a crocodile). The credits scroll along row 16 until SPACE |
 | 7 | `MC` | "Check your gear before descending.", "Standby. . . ." while it assembles its Econet code, then chains `CHECK` |
 | 8 | `Check` | "Checking your caving gear.", loads CAVE, "Don't try to BREAK out of CAVE" and "Always use the QUIT command" (flashing), two seconds, checksums CAVE, runs it |
-| 9 | `Cave` | "CAVE-PLUS!" in green double height, "Never press BREAK while running CAVE.", "Please wait.", two seconds, loads `DATA`, two notes, then the login screen |
+| 9 | `Cave` | "CAVE-PLUS!" in green double height, "Never press BREAK while running CAVE.", "Please wait.", two seconds, loads `DATA`, two notes |
+| 10 | `Cave` | The login screen, lines 320-630 (below) |
 
-The web version runs all of this, then hands over to its login screen.
+The web version runs all of this, then hands over to its game screen at CAVE's line 630.
+
+### The login screen
+
+Line 320 clears the screen and prints two lines: "CAVE-PLUS" in red, "(C)" in white, "XOB 1988" in green, "Version 1.00" in red; then "From CAVE", "(C)", "GJL WOTWECP 1985" in the same colours. Line 340 asks "Please enter your name : " with the OS's line editor, echoed in capitals (CAPS LOCK is on). Then:
+
+- `FNB` keeps the letters only, in capitals. So "Tom Smith" is TOMSMITH, and line 390's check for a space (with "I'll call you ...") can never fire.
+- A blank name, or ALL, asks again. QUIT runs `*GOING`.
+- The name of any of the 42 objects and creatures in `DATA` gets "Try Again".
+- More than 7 letters: "Please call yourself something smaller!".
+- "Enter your password NAME : ", with VDU 21 on so nothing shows. Fewer than 4 characters: "That is too short !" and a beep (VDU 7: channel 3, pitch 101, 0.3 seconds), and it asks again.
+- A new caver gets "Remember your password" (red, yellow, green) at row 15, wherever that falls among the lines above, for two seconds.
+- A wrong password: "Sorry; I know someone called", the name, "and that is not the", "password.", "Try again", then "Press SPACE BAR to continue" on row 23, and back to the top.
+- Line 630 clears the screen for the game.
+
+Every re-prompt prints below the last, so the screen fills as it goes.
 
 ### Keys
 
 - **Y** at the question skips steps 4 to 6. Anything else gets the rhyme.
 - **Q** during the animation turns its sound off (`*FX 210 1`). The keys are read by `INKEY`, so another key pressed then is swallowed, and pressing any key during the caver's walk hurries him along (`A=INKEY(15)`).
 - **T** at the question: `CHAIN"TOWER"` fails with "Not found", and CHEADER's `ON ERROR ee=-1:GOTO 140` carries on into MODE 2 with `ee` set. Once `SCENE` is in, line 250 calls `PROCerr`: "Rubble is falling", blue rubble fills the doorway from the bottom up, "and the ENTRANCE is now blocked...", `*BYE`. TOWER was presumably another game on the same network. The web version shows this too, and starts again from the banner when a key is pressed.
-- **Escape** was disabled (`*FX 200 3`). In the web version it skips the whole sequence.
+- **Escape** was disabled (`*FX 200 3`). In the web version it skips to the login screen.
 
 ## How it was recreated
 
@@ -52,8 +68,12 @@ It was checked against the original programs running in [jsbeeb](https://github.
 
 ## Departures from the original
 
-- Escape skips the sequence.
+- Escape skips to the login screen.
 - The licensee is configurable.
 - The bezel's sound button silences it.
 - The MODE 2 text uses the BBC's own character set (`static/intro/os-font.bin`, from the MOS 1.20 ROM). The MODE 7 text uses the Bedstead font, like the rest of the web version.
 - After the GOING screen, a key starts the sequence again, as logging on again did.
+- On the login screen: two extra lines under the header, in its colours, credit the web version and give its version.
+- The 7-letter limit is for new names only, so cavers saved with longer names can still log in.
+- CAVE compared only the first four letters of a password, and ignored case and anything that wasn't a letter. The server compares the whole password.
+- The server's own refusals, such as a caver who is in CAVE already, are printed in CAVE's style, followed by "Press SPACE BAR to continue".

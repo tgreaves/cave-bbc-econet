@@ -60,8 +60,9 @@ Before the login screen comes everything the original showed while it loaded ove
 - **CHEADER** - "Have you played CAVE-PLUS before?" (**Y** skips ahead), the aged caver's advice, then the cave entrance in MODE 2: a bat flies in, the Toccata plays, and a caver climbs the steps and goes in (**Q** turns its sound off)
 - **CaveSt** - the title screen, with the credits scrolling until SPACE
 - **MC** and **Check** - the gear check, then CAVE's own "Please wait."
+- **CAVE's login screen** - its own header, prompts and messages. Names follow its rules: letters only, not the name of an object or creature, and at most 7 letters for a new caver
 
-**Escape** skips it all. The programs are translated line by line in `static/js/intro.js`, on a model of the BBC's screen, VDU drivers, sound queue and clock, and were checked against the originals running in the jsbeeb emulator. See [the loading sequence](original/cave-plus/analysed/docs/LOADING-SEQUENCE.md) for what it does, how it was checked, and what happens if you answer **T**.
+**Escape** skips to the login screen. The programs are translated line by line in `static/js/intro.js`, on a model of the BBC's screen, VDU drivers, sound queue and clock, and were checked against the originals running in the jsbeeb emulator. See [the loading sequence](original/cave-plus/analysed/docs/LOADING-SEQUENCE.md) for what it does, how it was checked, and what happens if you answer **T**.
 
 ### Core Systems
 - **Real-time Multiplayer** - WebSocket-based with instant updates

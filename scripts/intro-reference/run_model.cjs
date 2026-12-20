@@ -10,7 +10,7 @@ const I = require('../../static/js/intro.js');
 const [, , out, answer = 'N'] = process.argv;
 const dir = path.join(__dirname, '..', '..', 'static', 'intro');
 const raw = {};
-for (const name of ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'os-font.bin']) {
+for (const name of ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'data', 'os-font.bin']) {
     raw[name] = new Uint8Array(fs.readFileSync(path.join(dir, name)));
 }
 const P = I.parseFiles(raw);

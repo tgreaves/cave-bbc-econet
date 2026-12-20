@@ -50,7 +50,7 @@
 
     const SOUND_QUEUE = 5;   // notes a channel holds before SOUND waits
 
-    const FILES = ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'os-font.bin'];
+    const FILES = ['BANNER', 'CHEADER', 'CaveSt', 'CavM7', 'SCENE', 'MC', 'Check', 'Cave', 'data', 'os-font.bin'];
 
     // ------------------------------------------------------------------
     // Tokenised BBC BASIC
@@ -155,7 +155,8 @@
             if (this.aborted) throw new Aborted();
             if (this.simulated) {
                 while (this.scheduledKeys.length && this.scheduledKeys[0].at <= this.vt) {
-                    this.keyBuffer.push(this.scheduledKeys.shift().code);
+                    const { code, raw = code } = this.scheduledKeys.shift();
+                    this.keyBuffer.push({ code, raw });
                 }
             } else {
                 const ahead = this.vt - this.wall();
@@ -169,19 +170,21 @@
             if (cs > this.vt) this.vt = cs;
             await this.sync();
         }
-        press(code) { this.keyBuffer.push(code); }
+        // A key as the BBC saw it (CAPS LOCK on), and as it was typed
+        press(code, raw = code) { this.keyBuffer.push({ code, raw }); }
         flushKeys() { this.keyBuffer.length = 0; }
         // INKEY(n): a key from the buffer, or -1 after n centiseconds
         async inkey(n) {
             const end = this.vt + n;
             for (;;) {
                 await this.sync();
-                if (this.keyBuffer.length) return this.keyBuffer.shift();
+                if (this.keyBuffer.length) return this.keyBuffer.shift().code;
                 if (this.vt >= end) return -1;
                 await this.until(Math.min(end, this.vt + 1));
             }
         }
-        async get() {
+        async get() { return (await this.getKey()).code; }
+        async getKey() {
             for (;;) {
                 await this.sync();
                 if (this.keyBuffer.length) return this.keyBuffer.shift();
@@ -272,7 +275,7 @@
                     this.master.connect(this.context.destination);
                     this.offset = this.context.currentTime - this.clock.vt / 100 + 0.05;
                 }
-                if (this.context.state === 'suspended') this.context.resume();
+                if (this.context.state === 'suspended') this.context.resume().catch(() => {});
             } catch (e) {
                 this.context = null;
             }
@@ -438,6 +441,15 @@
             this.clock.spend(COST.control);
             switch (code) {
                 case 4: this.vdu5 = false; break;
+                case 7:   // the bell: SOUND 3,-13,101,6, as jsbeeb's sound chip shows it
+                    if (this.sound) this.sound.sound(3, -13, 101, 6);
+                    break;
+                case 127:   // DELETE: back one, and blank it
+                    if (this.vdu5) break;
+                    this.cursorLeft();
+                    this.character(32);
+                    this.cursorLeft();
+                    break;
                 case 5: if (this.mode !== 7) this.vdu5 = true; break;
                 case 8: if (this.vdu5) this.gx -= 64; else this.cursorLeft(); break;
                 case 9: if (this.vdu5) this.gx += 64; else this.cursorRight(); break;
@@ -623,6 +635,29 @@
                 const e2 = 2 * err;
                 if (e2 >= dy) { err += dy; x0 += sx; }
                 if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+        }
+
+        // INPUT: the OS's line editor, echoing as it goes (unless VDU 21
+        // is on, as for the password). Resolves what was typed, case kept.
+        async input() {
+            let line = '';
+            for (;;) {
+                const { code, raw } = await this.clock.getKey();
+                if (code === 13) { this.newline(); return line; }
+                if (code === 127) {
+                    if (line.length) { line = line.slice(0, -1); this.vdu(127); }
+                    continue;
+                }
+                if (code === 21) {                      // CTRL-U: start the line again
+                    while (line.length) { line = line.slice(0, -1); this.vdu(127); }
+                    continue;
+                }
+                if (code < 32 || code > 126) continue;
+                if (line.length >= 238) { this.vdu(7); continue; }
+                line += String.fromCharCode(raw);
+                this.vdu(code);
+                await this.clock.sync();
             }
         }
 
@@ -997,11 +1032,114 @@
         await b.print(notice[2]);
         await b.stmt();
         await clock.inkey(200);                            //     Y=INKEY(200)
-        await b.load(new Uint8Array(1182));                // 180-195 OPENIN"DATA", *L.DATA 7200
+        await b.load(P.data);                              // 180-195 OPENIN"DATA", *L.DATA 7200
         await b.stmt(45);                                  // 200-270 reading the messages out of DATA
         await s.sound(1, -15, 200, 8);                     // 270 SOUND1,-15,200,8:SOUND1,-15,100,8
         await s.sound(1, -15, 100, 8);
         await b.stmt();                                    // 320 CLS: the login screen takes over
+    }
+
+    // FNB (6110): the letters only, in capitals
+    function fnb(text) {
+        let out = '';
+        for (const ch of text) {
+            let l = ch.charCodeAt(0);
+            if (l > 96 && l < 123) l -= 32;
+            if (l > 64 && l < 91) out += String.fromCharCode(l);
+        }
+        return out;
+    }
+
+    // A$(1..F): the names of the objects and creatures, out of DATA.
+    // CAVE reads (200-270) G$, H$, C$, F$ and E$ three times each, D$ six
+    // times, then A$ and B$ for each of F=42 things.
+    function thingNames(data) {
+        const strings = latin1(data).split('\r');
+        const names = [];
+        for (let T = 0; T < 42; T++) names.push(strings[21 + 2 * T]);
+        return names;
+    }
+
+    /**
+     * CAVE, lines 320-630: the login screen. `session` connects it to the
+     * server: exists(name) says whether a caver of that name is saved,
+     * logIn(name, password) resolves { ok, newPlayer } or { code, message },
+     * and credit holds the extra lines under the header (not in the
+     * original). Resolves 'game' at line 630, where the game screen takes
+     * over, or 'quit' for the name QUIT.
+     */
+    async function caveLogin(b, s, P, session) {
+        const p = P.Cave;
+        const clock = b.clock;
+        const names = thingNames(P.data).map(fnb);
+        const [title, from] = literals(p, 320);
+        const pressSpace = async () => {                   // 6230 DEFPROCi
+            b.vdu(31, 0, 23); await b.print(literals(p, 6230)[0]);
+            while (await clock.get() !== 32) await b.stmt(0.2);
+        };
+        for (;;) {
+            b.vdu(12);                                     // 320 CLS:PRINT"CAVE-PLUS (C) XOB 1988 Version 1.00"'"From CAVE (C) GJL WOTWECP 1985"
+            await b.print(title); b.newline();
+            await b.print(from); b.newline();
+            for (const line of session.credit || []) { await b.print(bytesOf(line)); b.newline(); }
+            await b.stmt();
+            let name;
+            for (;;) {
+                b.newline();                               // 340 INPUT'"Please enter your name : "E$
+                await b.print(literals(p, 340)[0]);
+                name = fnb(await b.input());               //     E$=FNB(E$), so a space can't survive to 390
+                await b.stmt(0.5);
+                if (name === '' || name === 'ALL') continue;   // IFE$=""ORE$="ALL"THEN340
+                if (name === 'QUIT') return 'quit';        // 370 IFE$="QUIT"THEN*GOING
+                await b.stmt(names.length * 0.8);          // 380 FORT=1TOF:IFFNB(A$(T))=E$ PRINT"Try Again":GOTO340
+                if (names.includes(name)) { await b.print(literals(p, 380)[0]); b.newline(); continue; }
+                // 400 IFLENE$>7 PRINT"Please call yourself something smaller!":GOTO340
+                // (for new names: cavers saved with longer ones can still come in)
+                if (name.length > 7 && !(await session.exists(name))) {
+                    await b.print(literals(p, 400)[0]); b.newline();
+                    continue;
+                }
+                break;
+            }
+            let password;
+            for (;;) {
+                const [enter, colon] = literals(p, 420);   // 420 PRINT"Enter your password ";E$;" : ";:VDU21:INPUTG$:VDU6:PRINT:*FX 15
+                await b.print(enter); await b.printText(name); await b.print(colon);
+                b.vdu(21);
+                password = await b.input();
+                b.vdu(6); b.newline();
+                clock.flushKeys();
+                if (password.length < 4) {                 // 440 IFLENG$<4PRINT'"That is too short !":VDU7:GOTO420
+                    b.newline(); await b.print(literals(p, 440)[0]); b.newline();
+                    b.vdu(7);
+                    continue;
+                }
+                break;
+            }
+            // 460-610: the caver's file on the server. CAVE compared only the
+            // first four letters of the password; the server compares it all.
+            const result = await session.logIn(name, password);
+            if (result.ok) {
+                if (result.newPlayer) {                    // 510 PRINTTAB(0,15);"Remember your password":A$=INKEY$200:GOTO630
+                    b.vdu(31, 0, 15); await b.print(literals(p, 510)[0]);
+                    await clock.inkey(200);
+                }
+                b.vdu(12);                                 // 630 CLS: the game screen takes over
+                return 'game';
+            }
+            if (result.code === 'wrong_password') {        // 600 PRINT"Sorry; I know someone called"'L$;...:PROCi:GOTO320
+                const [sorry, andThat, pw, tryAgain] = literals(p, 600);
+                await b.print(sorry); b.newline();
+                await b.printText(name); await b.print(andThat); b.newline();
+                await b.print(pw); b.newline();
+                await b.print(tryAgain); b.newline();
+            } else if (result.code === 'try_again') {      // the server agreed with 380
+                await b.print(literals(p, 380)[0]); b.newline();
+            } else {                                       // not in the original: the server's own refusals
+                await b.printText(result.message || 'Fail'); b.newline();
+            }
+            await pressSpace();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1013,6 +1151,7 @@
         for (const name of ['BANNER', 'CHEADER', 'CaveSt', 'MC', 'Check', 'Cave']) P[name] = basicProgram(raw[name]);
         P.CavM7 = raw.CavM7;
         P.SCENE = raw.SCENE;
+        P.data = raw.data;
         P.font = raw['os-font.bin'];
         return P;
     }
@@ -1200,6 +1339,7 @@
 
     // Keys as the BBC sees them, CAPS LOCK on
     function bbcKey(event) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return event.ctrlKey && event.key.toLowerCase() === 'u' ? 21 : null;
         if (event.key === 'Enter') return 13;
         if (event.key === ' ') return 32;
         if (event.key === 'Backspace' || event.key === 'Delete') return 127;
@@ -1210,46 +1350,61 @@
     }
 
     /**
-     * Plays the sequence on `canvas`. Escape skips it (the original
-     * disabled Escape). Resolves 'login', 'bye' or 'skipped'.
+     * Plays the sequence on `canvas`, then CAVE's login screen (see
+     * caveLogin for `session`). Escape skips to the login (the original
+     * disabled Escape). Resolves 'game', 'quit' or 'bye' (logged off with
+     * the entrance blocked, after a key).
      */
-    async function play(canvas, { base = '/static/intro/', licensee, soundEnabled = () => true } = {}) {
+    async function play(canvas, { base = '/static/intro/', licensee, soundEnabled = () => true, session } = {}) {
         const P = await fetchFiles(base);
         const clock = new Clock();
-        const audio = new AudioOutput(clock, soundEnabled);
+        let audio = new AudioOutput(clock, soundEnabled);
         const sound = new SoundQueue(clock, audio);
         const beeb = new Beeb(clock, sound, P.font);
         const display = new Display(canvas, beeb, clock);
         await (document.fonts ? document.fonts.load('20px Bedstead') : Promise.resolve());
-        let skipped = false;
+        let loggingIn = false;
         const onKey = (event) => {
             audio.wake();
             if (event.key === 'Escape') {
                 event.preventDefault();
-                skipped = true;
-                clock.aborted = true;
+                if (!loggingIn) clock.aborted = true;
                 return;
             }
             const code = bbcKey(event);
-            if (code !== null) { event.preventDefault(); clock.press(code); }
+            if (code !== null) {
+                event.preventDefault();
+                clock.press(code, event.key.length === 1 ? event.key.charCodeAt(0) : code);
+            }
         };
         const onClick = () => audio.wake();
         document.addEventListener('keydown', onKey, true);
         canvas.addEventListener('click', onClick);
         try {
-            const outcome = await runSequence(beeb, sound, P, { licensee });
-            if (outcome === 'bye') {
-                // Logged off with the entrance blocked: a key starts again
+            try {
+                if (await runSequence(beeb, sound, P, { licensee }) === 'bye') {
+                    clock.flushKeys();                     // a key starts again
+                    await clock.get();
+                    return 'bye';
+                }
+            } catch (e) {
+                if (!(e instanceof Aborted)) throw e;
+                // Skipped: silence what was queued, and CAVE starts on a clean screen
+                audio.close(0);
+                audio = new AudioOutput(clock, soundEnabled);
+                audio.wake();
+                sound.output = audio;
+                sound.channels = [[], [], [], []];
+                clock.aborted = false;
                 clock.flushKeys();
-                await clock.get();
+                beeb.vduDisabled = false;
+                beeb.command = null;
+                beeb.setMode(7);
             }
-            audio.close(2000);   // CAVE's two notes play on into the login screen
-            return outcome;
-        } catch (e) {
-            audio.close(0);
-            if (e instanceof Aborted) return 'skipped';
-            throw e;
+            loggingIn = true;
+            return await caveLogin(beeb, sound, P, session);
         } finally {
+            audio.close(2000);   // let CAVE's notes finish
             document.removeEventListener('keydown', onKey, true);
             canvas.removeEventListener('click', onClick);
             display.stop();
@@ -1259,8 +1414,8 @@
     const CaveIntro = {
         play,
         // For the tests: the machine without a page
-        Clock, Beeb, SoundQueue, parseFiles, runSequence, basicProgram, literals, dataItems, COST, NET, PITCH_PERIOD,
-        stages: { banner, cheader, caveSt, mcCheck, caveStart },
+        Clock, Beeb, SoundQueue, parseFiles, runSequence, basicProgram, literals, dataItems, fnb, thingNames, COST, NET, PITCH_PERIOD,
+        stages: { banner, cheader, caveSt, mcCheck, caveStart, caveLogin },
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = CaveIntro;
     else global.CaveIntro = CaveIntro;

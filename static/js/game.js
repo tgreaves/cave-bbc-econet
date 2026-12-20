@@ -62,27 +62,44 @@ class CaveGame {
         const introScreen = document.getElementById('intro-screen');
         const canvas = document.getElementById('intro-canvas');
         this.loginInputEnabled = false;
-        let outcome = 'skipped';
+        let outcome = 'fallback';
         if (window.CaveIntro && introScreen && canvas) {
             this.loginScreen.classList.remove('active');
             this.gameScreen.classList.remove('active');
             introScreen.classList.add('active');
             let licensee;
+            let version = '';
             try {
                 const config = await (await fetch('/api/config')).json();
                 licensee = config.intro_licensee;
+                version = config.version || '';
             } catch (e) {
                 console.error('Failed to fetch config:', e);
             }
+            // CAVE's login screen ends the sequence; this connects it to the server
+            const session = {
+                // Under CAVE's header, in its colours (red, white, green): not in the original
+                credit: ['\x81Modern\x87(C)\x82Tristan Greaves 2026', `\x81Version ${version}`],
+                exists: async (name) => {
+                    try {
+                        return (await (await fetch(`/api/name-check/${encodeURIComponent(name)}`)).json()).exists;
+                    } catch (e) {
+                        return false;
+                    }
+                },
+                logIn: (name, password) => this.logIn(name, password),
+            };
             try {
-                outcome = await window.CaveIntro.play(canvas, { licensee, soundEnabled: () => this.soundEnabled });
+                outcome = await window.CaveIntro.play(canvas, { licensee, soundEnabled: () => this.soundEnabled, session });
             } catch (e) {
                 console.error('Loading sequence failed:', e);
             }
             introScreen.classList.remove('active');
         }
-        // Logged off with the entrance blocked: log on again
-        if (outcome === 'bye') return this.runIntro();
+        if (outcome === 'bye') return this.runIntro();   // logged off with the entrance blocked: log on again
+        if (outcome === 'game') return this.enterGame();
+        if (outcome === 'quit') return this.showGoing();  // QUIT as a name: *GOING
+        // Without the loading sequence: the plain login screen
         this.loginState = 'name';
         this.currentInput = '';
         this.playerName = '';
@@ -90,6 +107,48 @@ class CaveGame {
         this.updateLoginDisplay();
         this.loginInputEnabled = true;
         this.showLogin();
+    }
+
+    // CAVE's login (static/js/intro.js) asks the server: resolves
+    // { ok, newPlayer } on 'welcome', or { code, message } on 'error'. What
+    // the server sends after the welcome waits for enterGame().
+    logIn(name, password) {
+        this.playerName = name;
+        this.password = password;
+        this.loginBuffer = [];
+        this.loginAnswered = false;
+        this.closedAtLogin = false;
+        return new Promise((resolve) => {
+            this.loginResolve = resolve;
+            this.connect();
+        });
+    }
+
+    finishLogin(result) {
+        this.loginAnswered = true;
+        if (!result.ok) this.loginBuffer = null;
+        const resolve = this.loginResolve;
+        this.loginResolve = null;
+        if (resolve) resolve(result);
+    }
+
+    // CAVE's line 630: the game screen takes over, and what the server sent
+    // meanwhile is handled in order (anything arriving meanwhile joins it)
+    async enterGame() {
+        const buffer = this.loginBuffer || [];
+        while (buffer.length) await this.handleMessage(buffer.shift());
+        this.loginBuffer = null;
+        if (this.closedAtLogin || !this.inGame) {
+            this.inGame = true;
+            this.endSession();
+        }
+    }
+
+    // The session is over (QUIT, or the connection went): GOING, once
+    endSession() {
+        if (!this.inGame) return;
+        this.inGame = false;
+        this.showGoing();
     }
     
     initElements() {
@@ -354,7 +413,6 @@ class CaveGame {
     connect() {
         // Disable login input during connection
         this.loginInputEnabled = false;
-        this.goingShown = false;
         
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws/${encodeURIComponent(this.playerName)}`;
@@ -371,6 +429,16 @@ class CaveGame {
         
         this.ws.onmessage = (event) => {
             const data = JSON.parse(event.data);
+            if (this.loginBuffer) {
+                // Still on CAVE's login screen
+                if (!this.loginAnswered && data.type === 'error') {
+                    this.finishLogin({ ok: false, code: data.code, message: data.message });
+                } else {
+                    this.loginBuffer.push(data);
+                    if (!this.loginAnswered && data.type === 'welcome') this.finishLogin({ ok: true, newPlayer: !!data.new_player });
+                }
+                return;
+            }
             this.handleMessage(data);
         };
         
@@ -379,10 +447,14 @@ class CaveGame {
         };
         
         this.ws.onclose = () => {
+            if (this.loginBuffer) {
+                // Never answered: refused at the login, or never connected
+                if (!this.loginAnswered) this.finishLogin({ ok: false, code: 'closed', message: 'Fail(F)' });
+                else this.closedAtLogin = true;   // enterGame() will see it
+                return;
+            }
             // Show Going screen on disconnect
-            setTimeout(() => {
-                this.showGoing();
-            }, 500);
+            setTimeout(() => this.endSession(), 500);
         };
     }
     
@@ -447,7 +519,7 @@ class CaveGame {
             case 'disconnect':
                 // Server is disconnecting us (QUIT command)
                 // Show Going screen
-                this.showGoing();
+                this.endSession();
                 break;
             
             case 'player_update':
@@ -1086,10 +1158,6 @@ class CaveGame {
     }
     
     showGoing() {
-        // QUIT brings both the server's 'disconnect' and, a few seconds later,
-        // the socket closing: show the screen once a session (connect() resets it)
-        if (this.goingShown) return;
-        this.goingShown = true;
         // Display the GOING farewell screen (matching BBC Micro assembly code)
         // CHR$134 = Yellow, CHR$141 = Double height, CHR$129 = Cyan
         this.loginDisplay.innerHTML = `
@@ -1129,6 +1197,7 @@ class CaveGame {
     }
     
     showGame() {
+        this.inGame = true;
         // Clear all previous messages but keep the prompt
         // Remove all child nodes except the last 3 (prompt, command-display, cursor)
         while (this.messageLog.childNodes.length > 3) {
