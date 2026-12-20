@@ -105,9 +105,9 @@ body {
     visibility: hidden;
 }
 
-/* "Press ESC to skip": floats on the bezel under the screen while the
-   loading sequence runs */
-#skip-hint {
+/* "Press ESC to skip" while the loading sequence runs, and "Press any key
+   to restart" on the GOING screen: they float on the bezel under the screen */
+.screen-hint {
     position: fixed;
     bottom: 3%;
     left: 50%;
@@ -128,18 +128,18 @@ body {
     transition: opacity 0.6s ease, visibility 0s linear 0.6s;
 }
 
-#skip-hint.visible {
+.screen-hint.visible {
     opacity: 1;
     visibility: visible;
     transition: opacity 0.6s ease 1s, visibility 0s;
-    animation: skip-hint-pulse 2.4s ease-in-out 1.6s infinite;
+    animation: screen-hint-pulse 2.4s ease-in-out 1.6s infinite;
 }
 
-#skip-hint:hover {
+.screen-hint:hover {
     background: rgba(10, 40, 10, 0.9);
 }
 
-@keyframes skip-hint-pulse {
+@keyframes screen-hint-pulse {
     50% { box-shadow: 0 0 22px rgba(0, 255, 0, 0.5); }
 }
 

@@ -1,6 +1,7 @@
 # 1.2.0 (in progress)
 
 * New: The original loading sequence before login, from the XOB licence banner and the animated cave entrance to the gear check (Escape, or the prompt under the screen, skips it).
+* New: A "Press any key to restart" prompt under the GOING screen.
 * New: CAVE's own login screen, with its colours, messages and name rules (7 letters at most for new names, no object or creature names).
 * Fixed: The GOING screen is the original's, colours and BASIC prompt included.
 * Fixed: Commands are CAVE's words, tried in CAVE's order, typed under its rules (letters and one space, CTRL-U), with its messages.
@@ -17,7 +18,7 @@
 * Fixed: The game screen is 40 columns, as MODE 7, with CAVE's own room text and the row of asterisks under the status lines.
 * Fixed: Ranks as CAVE gives them at login: "You have been given the rank of WIZARD" at 1000 points and a Wizard for good, Warrior from 151, what each can carry, and no Adventurer.
 * Fixed: Dying doesn't save, as in CAVE: you come back as you were at your last QUIT.
-* Fixed: Creatures act at CAVE's pace (about 11 times a second), may follow you out of a room, and attack, wander and teleport as CAVE's PROCEA has it.
+* Fixed: Creatures strike, wander and teleport at CAVE's pace, slower with more of them in the room, never while you're mid-command, one blow at a time; they may follow you out of a room.
 * Fixed: Poison, drunkenness, "You are almost dead" and dying happen between keypresses, as in CAVE; drunk typing adds and swallows letters.
 * Fixed: Rooms take CAVE's time to appear; a dark room says so after every command, and nobody sees you come or go in the dark.
 * Fixed: FORCE as in CAVE: RETURN means Strength, a Wizard can force anything, and the forced command does everything it would have.

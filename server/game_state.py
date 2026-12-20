@@ -214,35 +214,50 @@ class GameState:
 
     @staticmethod
     def roll(n: int, activity: int) -> bool:
-        """Q=RND(n):IFQ<=?&A00 AND Q>=1 (RND(0) is a fraction, so never)"""
-        return n >= 1 and random.randint(1, n) <= activity
+        """Q=RND(n):IFQ<=?&A00 AND Q>=1. RND(1) and RND(0) are fractions, so never"""
+        return n >= 2 and random.randint(1, n) <= activity
 
-    async def update(self):
+    async def move_rolls(self, creature) -> List[Dict]:
+        """2920-2930: teleport (PROCO) and walk (PROCI), each with its own roll"""
+        moves = []
+        if self.roll(100 * creature.teleport_chance, self.activity_level):
+            moves.append(await self.teleport_creature(creature))
+        if self.roll(10 * creature.teleport_chance, self.activity_level):
+            walked = await self.walk_creature(creature)
+            if walked:
+                moves.append(walked)
+        return moves
+
+    async def station_procea(self, player: Player) -> Dict:
         """
-        One pass of PROCEA (2860-2940) for every live creature: an attack
-        roll for each caver in its room (each station rolled for its own),
-        a second if it's aggressive, then teleporting (2920) and walking (2930)
+        PROCEA (2860-2940) at one caver's station: the live creatures in its
+        room, in slot order. Each may strike (2890; again at 2910 if it's
+        been ANNOYed), teleport or wander. A blow is left in the station's
+        one message buffer (?&7700, PROCQ), so a later one replaces an
+        earlier: one blow a pass at most, taken at line 1550
         """
-        self.tick_count += 1
-        attack_events = []
-        movement_events = []
-        activity = self.activity_level
-        for creature in list(self.creatures.values()):
-            if creature.is_dead:                                        # 2880 !T<256
+        attack, moves = None, []
+        for creature in sorted(self.get_creatures_in_room(player.room_id), key=lambda c: c.index):
+            if creature.is_dead or creature.room_id != player.room_id:   # 2880; or it's gone already
                 continue
-            for target in self.get_players_in_room(creature.room_id):
-                if target.is_disconnected:
-                    continue
-                if self.roll(creature.attack_chance, activity) or \
-                        (creature.behavior == 'A' and self.roll(creature.secondary_attack, activity)):
-                    attack_events.append(await self.creature_attack(creature, target))
-            if self.roll(100 * creature.teleport_chance, activity):
-                movement_events.append(await self.teleport_creature(creature))
-            if self.roll(10 * creature.teleport_chance, activity):
-                walked = await self.walk_creature(creature)
-                if walked:
-                    movement_events.append(walked)
-        return {"attacks": attack_events, "movements": movement_events}
+            if self.roll(creature.attack_chance, self.activity_level):
+                attack = await self.creature_attack(creature, player)
+            if creature.behavior == 'A' and self.roll(creature.secondary_attack, self.activity_level):
+                attack = await self.creature_attack(creature, player)
+            moves += await self.move_rolls(creature)
+        return {"attack": attack, "movements": moves}
+
+    async def wander(self, watched_rooms) -> List[Dict]:
+        """
+        One world, not CAVE's: a creature with no caver's station in its room
+        still teleports and wanders (in CAVE it stood still), rolling as a
+        station with it in the room would
+        """
+        moves = []
+        for creature in sorted(self.creatures.values(), key=lambda c: c.index):
+            if not creature.is_dead and creature.room_id not in watched_rooms:
+                moves += await self.move_rolls(creature)
+        return moves
 
     def add_player(self, player: Player):
         """Add a player to the game"""

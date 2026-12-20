@@ -1468,7 +1468,7 @@
     }
 
     /** The GOING screen on `canvas`, until a key is pressed */
-    async function goodbye(canvas, { base = '/static/intro/', soundEnabled = () => true } = {}) {
+    async function goodbye(canvas, { base = '/static/intro/', soundEnabled = () => true, restartHint } = {}) {
         const P = await fetchFiles(base);
         const clock = new Clock();
         const audio = new AudioOutput(clock, soundEnabled);
@@ -1480,11 +1480,21 @@
             if (code !== null || event.key === 'Escape') { event.preventDefault(); clock.press(code ?? 27); }
         };
         document.addEventListener('keydown', onKey, true);
+        // Not in the original: a reminder, which a tap answers too
+        const tap = () => clock.press(32);
         try {
             await going(beeb, P);
             clock.flushKeys();
+            if (restartHint) {
+                restartHint.addEventListener('click', tap);
+                restartHint.classList.add('visible');
+            }
             await clock.get();                             // logged off at BASIC's prompt: a key logs on again
         } finally {
+            if (restartHint) {
+                restartHint.removeEventListener('click', tap);
+                restartHint.classList.remove('visible');
+            }
             audio.close(0);
             document.removeEventListener('keydown', onKey, true);
             display.stop();

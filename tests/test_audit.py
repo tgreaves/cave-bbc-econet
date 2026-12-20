@@ -254,3 +254,40 @@ async def test_the_prompt_comes_after_the_room(cave):
     await bob.do("east")
     kinds = [m["type"] for m in bob.sent]
     assert kinds[-1] == "prompt" and kinds.index("room") < kinds.index("prompt")   # 970 PROCK, then 980 PROCS
+
+
+# How often creatures strike: FNG's passes as CAVE ran them (timed in jsbeeb)
+
+async def test_a_pass_is_slower_with_creatures_about(cave):
+    cave.join("BOB", room=90)
+    assert main.pass_seconds(90) == main.PASS_SECONDS                  # 11.4 passes a second
+    await cave.put("Troll", 90)
+    assert round(1 / main.pass_seconds(90), 1) == 7.5                  # jsbeeb: 1489 passes in 200 s
+
+
+async def test_one_blow_a_pass(cave, monkeypatch):
+    bob = cave.join("BOB", room=90)
+    for name in ("Viper", "Cobra", "Python", "Adder"):
+        await cave.put(name, 90)
+    rigged(monkeypatch, "min")                                         # every roll strikes
+    events = await cave.gs.station_procea(bob.player)
+    assert events["attack"]["creature"] == "Adder"                     # ?&7700 holds the last PROCQ
+
+
+async def test_rnd_1_never_strikes(cave):
+    assert not cave.gs.roll(1, 9) and not cave.gs.roll(0, 9)
+
+
+async def test_no_passes_while_busy(cave, monkeypatch):
+    bob = cave.join("BOB", room=90)
+    troll = await cave.put("Troll", 90)
+    troll.teleport_chance = 0                                          # stays put for the count
+    rigged(monkeypatch, "min")
+    bob.player.busy = True                                             # in PROCK's wait, say
+    await main.run_passes(1.0)
+    assert not [m for m in bob.status() if "The Troll" in m]
+    bob.player.busy = False
+    before = bob.player.stamina
+    await main.run_passes(1.0)
+    blows = [m for m in bob.status() if m.endswith("by The Troll")]
+    assert len(blows) == 7 and bob.player.stamina < before             # 1 s at 7.5 passes a second

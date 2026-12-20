@@ -66,6 +66,9 @@ class Player:
         self.f = 0
         self.loaded_room = 0
         self.published_stamina = int(self.stamina)
+        # FNG's passes at this station (main.game_loop): none while it's busy
+        self.busy = False
+        self.pass_owed = 0.0
     
     def to_save_dict(self):
         """

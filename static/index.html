@@ -29,7 +29,9 @@
         </a>
         
         <!-- Shown while the loading sequence runs: Escape (or a tap) goes to the login -->
-        <button id="skip-hint" type="button" tabindex="-1">Press ESC to skip to login</button>
+        <button id="skip-hint" class="screen-hint" type="button" tabindex="-1">Press ESC to skip to login</button>
+        <!-- Shown on the GOING screen once it has finished: any key (or a tap) logs on again -->
+        <button id="restart-hint" class="screen-hint" type="button" tabindex="-1">Press any key to restart</button>
 
         <!-- Loading sequence: the original BANNER, CHEADER, CaveSt, MC and Check (static/js/intro.js) -->
         <div id="intro-screen" class="screen active">
@@ -42,7 +44,7 @@
                 <pre id="login-display" class="terminal-text"><span class="double-height" style="color: #ffff00;">CAVE-PLUS</span><span style="color: #ffffff;">(C) XOB 1988 </span><span class="double-height" style="color: #ffffff;">Version 1.00</span>
 
 <span class="double-height" style="color: #ffff00;">From CAVE</span><span style="color: #ffffff;">(C) GJL WOTWECP 1985</span>
-<span style="color: #ffffff;">Modern (C) Tristan Greaves 2026 - Version 1.1.0</span>
+<span style="color: #ffffff;">Modern (C) Tristan Greaves 2026 - Version 1.2.0</span>
 
 
 <span style="color: #ffffff;">Please enter your name : <span id="name-input" class="cursor">_</span></span></pre>

@@ -35,10 +35,10 @@ def load_config():
             return json.load(f)
     except FileNotFoundError:
         print(f"⚠️  Config file not found: {CONFIG_FILE}")
-        return {"admins": [], "version": "1.1.0", "map_available": True}
+        return {"admins": [], "version": "1.2.0", "map_available": True}
     except json.JSONDecodeError as e:
         print(f"⚠️  Error parsing config file: {e}")
-        return {"admins": [], "version": "1.1.0", "map_available": True}
+        return {"admins": [], "version": "1.2.0", "map_available": True}
 
 config = load_config()
 
@@ -200,13 +200,19 @@ async def handle_player_death(player: Player, skip_death_message: bool = False):
         import traceback
         traceback.print_exc()
 
-# FNG (1420-1570) loops while a station waits for a key, about 11 times a
-# second on a BBC B (timed in jsbeeb: 112 passes in 10 s, CAVE's own lines,
-# no creature in the room). Each pass sobers, poisons, warns and kills, and
-# runs PROCEA for the creatures. The loop here keeps that rate
-PASSES_PER_SECOND = 11.2
+# FNG (1420-1570) loops while a station waits for a key. Timed in jsbeeb
+# with CAVE's own lines (scripts/fng-timing/passes.mjs): a pass takes 88 ms with no
+# creature in the room, and each live creature there adds 46 ms for
+# PROCEA's rolls (one creature: 7.4 passes a second; four snakes: 3.7). A
+# station runs no passes while it's busy with a command, PROCK's wait included
+PASS_SECONDS = 0.0877
+PASS_SECONDS_PER_CREATURE = 0.046
+TICK = 0.05
 MAX_CAVERS = 15
-TICK = 0.1
+
+def pass_seconds(room_id: int) -> float:
+    live = sum(1 for c in game_state.get_creatures_in_room(room_id) if not c.is_dead)
+    return PASS_SECONDS + PASS_SECONDS_PER_CREATURE * live
 
 async def check_death(player: Player):
     """1520: IFD<=0, whatever lowered D"""
@@ -232,12 +238,8 @@ async def station_pass(player: Player):
                                       "sound": {"channel": 1, "amplitude": -10, "pitch": 0, "duration": 1}})
     await check_death(player)
 
-async def fng_pass():
-    for player in list(game_state.players.values()):
-        if not player.is_disconnected:                                  # a ghost's station runs nothing
-            await station_pass(player)
-    events = await game_state.update()                                  # PROCEA, for every creature
-    for movement in events.get("movements", []):
+async def announce_moves(moves):
+    for movement in moves:
         name, old_room, new_room = movement["creature_name"], movement["old_room"], movement["new_room"]
         if movement["type"] == "walk":                                  # PROCI (3460)
             await broadcast_to_room(old_room, {"type": "message", "text": f"The {name} has left", "style": "action", "beeps": 1})
@@ -247,14 +249,46 @@ async def fng_pass():
                                     "text": f"The {name} {movement['disappear_msg']}s " + random.choice(["", " into thin air"])})
             await broadcast_to_room(new_room, {"type": "message", "style": "action", "beeps": 1,
                                     "text": f"The {name} {movement['appear_msg']}s!"})
-    for attack in events.get("attacks", []):                            # PROCQ (3250): to that caver alone
-        target_player = game_state.get_player(attack.get("target"))
-        if target_player and attack.get("kind"):
-            await receive_attack(target_player, attack["kind"], attack["damage"], f"The {attack['creature']}")
+
+async def fng_pass(player: Player):
+    """One pass of FNG at a caver's station: 1460-1520, then PROCEA and the blow it left (1530-1550)"""
+    await station_pass(player)
+    if player.name not in game_state.players:
+        return
+    events = await game_state.station_procea(player)
+    await announce_moves(events["movements"])
+    attack = events["attack"]
+    if attack and attack.get("kind") and player.name in game_state.players:   # PROCQ: to this caver alone
+        await receive_attack(player, attack["kind"], attack["damage"], f"The {attack['creature']}")
+
+_wander_owed = 0.0
+
+async def run_passes(dt: float):
+    """
+    dt seconds of FNG at every station, each at its own pace; and the
+    creatures no station sees wander as if one with a creature in the room did
+    """
+    global _wander_owed
+    watched = set()
+    for player in list(game_state.players.values()):
+        if player.is_disconnected or player.name not in game_state.players:
+            continue
+        watched.add(player.room_id)
+        if player.busy:
+            player.pass_owed = 0.0
+            continue
+        player.pass_owed += dt
+        while player.pass_owed >= pass_seconds(player.room_id) and not player.busy \
+                and player.name in game_state.players:
+            player.pass_owed -= pass_seconds(player.room_id)
+            await fng_pass(player)
+    _wander_owed += dt
+    while _wander_owed >= PASS_SECONDS + PASS_SECONDS_PER_CREATURE:
+        _wander_owed -= PASS_SECONDS + PASS_SECONDS_PER_CREATURE
+        await announce_moves(await game_state.wander(watched))
 
 async def game_loop():
-    """FNG's passes, PASSES_PER_SECOND of them, and the housekeeping"""
-    owed = 0.0
+    """FNG's passes at each station (pass_seconds), and the housekeeping"""
     since_admin = 0.0
     while True:
         try:
@@ -272,10 +306,7 @@ async def game_loop():
                     player.remove_item(item)
                     game_state.add_object_to_room(20, item)
                 game_state.remove_player(player)
-            owed += PASSES_PER_SECOND * TICK
-            while owed >= 1:
-                owed -= 1
-                await fng_pass()
+            await run_passes(TICK)
         except Exception as e:
             print(f"Game loop error: {e}")
             import traceback
@@ -714,9 +745,13 @@ async def forced(target: Player, by: str, command: str):
     await send_to_player(target, {"type": "message", "text": f"\nYou are being FORCEd by {by}", "beeps": 2})
     command = command_parser.cave_case(command)
     await send_to_player(target, {"type": "message", "text": ("____*" if target.wizard else "*") + command})
-    result = await command_parser.parse(target, command) if command else {}
-    await process_result(target, result)
-    await after_command(target)          # the room shown now, not at the victim's next RETURN
+    target.busy = True                                                  # 1680 is a GOSUB out of FNG
+    try:
+        result = await command_parser.parse(target, command) if command else {}
+        await process_result(target, result)
+        await after_command(target)      # the room shown now, not at the victim's next RETURN
+    finally:
+        target.busy = False
     if getattr(target, "pending_input", None):
         target.regain_after = True
     elif target.name in game_state.players:
@@ -729,7 +764,11 @@ async def handle_command(player: Player, data: dict):
     browser shows the prompt again only now, after the room (970 PROCK
     comes before 980 PROCS)
     """
-    await run_command(player, data)
+    player.busy = True                     # FNG isn't running: no passes at this station
+    try:
+        await run_command(player, data)
+    finally:
+        player.busy = False
     if player.name in game_state.players and not getattr(player, "is_quitting", False) \
             and not getattr(player, "holding_rope", False):             # 3730: no prompt till RETURN
         await send_to_player(player, {"type": "prompt"})
@@ -1280,7 +1319,7 @@ async def get_config():
     """API endpoint to get client-facing config values"""
     return {
         "map_available": config.get("map_available", True),
-        "version": config.get("version", "1.1.0"),
+        "version": config.get("version", "1.2.0"),
         "intro_licensee": config.get("intro_licensee", "cave.extricate.org")
     }
 
