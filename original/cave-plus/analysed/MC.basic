@@ -5,7 +5,7 @@
    25 *FX15
    30*FX 5 0
    90*KEY 0 OLD|MRUN|M
-   91 PRINT'''"ERRORCheck your gear before descending."'''
+   91 PRINT'''"{magenta}Check your gear before descending."'''
    92 FOR I%=&7800 TO &7BFF:!I%=0:NEXT
   100PRINT "Standby";:VDU 21:PROCCODE:VDU 6
   110PRINT". . . ."
@@ -13,9 +13,9 @@
   130ON ERROR PAGE=E%:GOTO 160
   140PAGE=&7000:CHAIN"CHECK"
   150END
-  160PRINT "ERRORUnable to check your cave gear !"
+  160PRINT "{magenta}Unable to check your cave gear !"
   170TX=TIME:REPEATUNTILTIME>TX+50
-  180PRINT"Hope this works OK ... don't blame me ifyouMODDIE!!"
+  180PRINT"Hope this works OK ... don't blame me ifyou{yellow}DIE!!"
   190*KEY 0 LOAD "CAVE"|MRUN|M
   200VDU 21
   210*FX 138 0 128

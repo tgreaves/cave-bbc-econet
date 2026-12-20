@@ -49,11 +49,9 @@ REM ----------------------------------------------------------------------------
   130 OSCLI"LOAD CAVE 1200"          : REM Load CAVE program at &1200
   
 REM Display warning message (using Teletext control codes)
-REM MOD = Teletext double height
-REM EOR = Teletext color change
-REM STEP = Teletext separated graphics
-  132 PRINT"MODDon't try to BREAK out of CAVE"
-  133 PRINT"EORAlways use theSTEPQUIT command"
+REM {yellow}, {green}: text colours; {flash}: "QUIT command" flashes
+  132 PRINT"{yellow}Don't try to BREAK out of CAVE"
+  133 PRINT"{green}Always use the{flash}QUIT command"
   134 a=INKEY(200)                   : REM Wait 2 seconds
   
 REM Run checksum verification
@@ -62,7 +60,7 @@ REM Run checksum verification
 REM Check if checksum matches expected value
 REM ?&70 = calculated checksum
 REM A% = expected checksum (&A1)
-  150 IF ?&70<>A% PRINT "DIVFailed... OFF";~?&70:PRINT"Re-trying ..."
+  150 IF ?&70<>A% PRINT "{red}Failed... {white}";~?&70:PRINT"Re-trying ..."
   160 UNTIL ?&70=A%                  : REM Repeat until checksum is correct
   
 REM ----------------------------------------------------------------------------

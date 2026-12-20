@@ -1,9 +1,9 @@
    10 GOTO 70
-   20"LINE**************** 
-   30"LINE*  Cave Header *
-   40"LINE*   (C) 1985   *
-   50"LINE* Tom Durrheim *
-   60"LINE****************
+   20"{cyan}**************** 
+   30"{cyan}*  Cave Header *
+   40"{cyan}*   (C) 1985   *
+   50"{cyan}* Tom Durrheim *
+   60"{cyan}****************
    70 *FX 200 3
    80 *KEY 10 *BYE|M
    85 A%=&13:X%=0:Y%=9:?&900=5:?&901=0:CALL &FFF1
@@ -184,7 +184,7 @@
  1810 FOR I= 1 TO 2:VDU 131,141:PRINT"   Have you played CAVE-PLUS before?":NEXT I
  1820 FOR I= 1 TO 2:VDU 131,141:PRINT"       Type 'Y' for Yes ...":NEXT I
  1830 r=GET
- 1840 ti$="MODAdvice from an aged caver ..."
+ 1840 ti$="{yellow}Advice from an aged caver ..."
  1850 IF r= 89 OR r= 121 THEN CHAIN"MC"
  1855 IF r= 84 THEN CHAIN"TOWER"
  1860 CLS
@@ -194,11 +194,11 @@
  1900 READ A$
  1910 PRINT'STRING$(20-LENA$/2," ")A$
  1920 NEXT I
- 1930 PRINT''"             MOD<<SPACE>>"
+ 1930 PRINT''"             {yellow}<<SPACE>>"
  1940 IF GET<> 32 THEN GOTO 1940
  1950 ENDPROC
  1960 DATA Cavers wander and wonder and worry, If attacked its best to hurry, GET some objects do not tarry, see how many you can carry,STAB with a dagger or HIT with a stick,Your foes's demise will be quite quick.
- 1961 DATA TheMODRubyOFFwill increase your might.,QUIT to save and you'll live to fight,Pressing BREAK will RUIN the game,Other cavers will curse your name!
+ 1961 DATA The{yellow}Ruby{white}will increase your might.,QUIT to save and you'll live to fight,Pressing BREAK will RUIN the game,Other cavers will curse your name!
  2000 DEFPROCq
  2010 IF Q%<>81 Q%=INKEY(1)
  2020 IF Q%=81 THEN OSCLI("*FX 210 1"):ENDPROC
